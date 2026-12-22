@@ -1,2 +1,2 @@
-28d7b98a4de0bc5853ebf1eac358c60c8f9295838ded8751f7d59f0520f1fda2  firmware-v0.91/G100DLDR.BIN
-bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8  firmware-v0.91/NOVALUTS.BIN
+28d7b98a4de0bc5853ebf1eac358c60c8f9295838ded8751f7d59f0520f1fda2  firmware-v0.908-fluid-ui/G100DLDR.BIN
+bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8  firmware-v0.908-fluid-ui/NOVALUTS.BIN
