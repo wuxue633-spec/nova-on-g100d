@@ -48,6 +48,7 @@ from ram_image import (  # noqa: E402
 )
 
 MAX_WRITES_PER_SESSION = 20
+MAX_KEY_WRITES_PER_SESSION = 16
 DEFAULT_SETTLE_SECONDS = 90
 DEFAULT_WRITE_DELAY = 0.075
 
@@ -234,6 +235,19 @@ def restore_ram_hook(service, *, write_delay: float = DEFAULT_WRITE_DELAY) -> bo
     return True
 
 
+def _analyze_project_key(current: bytes) -> list[tuple[int, int]]:
+    todo: list[tuple[int, int]] = []
+    for i in range(0, 64, 2):
+        actual = struct.unpack_from("<H", current, i)[0]
+        stock = struct.unpack_from("<H", PANASONIC_PUBLIC_KEY, i)[0]
+        want = struct.unpack_from("<H", PROJECT_PUBLIC_KEY, i)[0]
+        if actual not in (stock, want):
+            raise InstallError("RAM 中的验签公钥既非官方 V1.5 值，也非本项目公钥；未写入。")
+        if actual != want:
+            todo.append((KEY_RAM + i, want))
+    return todo
+
+
 def _read_project_key_state(service) -> str:
     block = service.read_block(KEY_BLK)
     current = bytes_at(block, KEY_BLK, KEY_RAM, 64)
@@ -241,7 +255,8 @@ def _read_project_key_state(service) -> str:
         return "stock"
     if current == PROJECT_PUBLIC_KEY:
         return "project"
-    raise InstallError("RAM 中的验签公钥既非官方 V1.5 值，也非本项目公钥；未写入。")
+    _analyze_project_key(current)
+    return "partial"
 
 
 def inspect_project_key(service) -> str:
@@ -250,31 +265,48 @@ def inspect_project_key(service) -> str:
     return _read_project_key_state(service)
 
 
+def advance_project_key(
+    service,
+    *,
+    max_writes: int = MAX_KEY_WRITES_PER_SESSION,
+    write_delay: float = DEFAULT_WRITE_DELAY,
+) -> AdvanceResult:
+    """Resumable R2 staging of the project public key in RAM (16+16 halfwords)."""
+    if not -5 <= write_delay <= 2:
+        raise ValueError("write_delay out of range")
+    _check_versions(service)
+    block = service.read_block(KEY_BLK)
+    current = bytes_at(block, KEY_BLK, KEY_RAM, 64)
+    todo = _analyze_project_key(current)
+    if not todo:
+        return AdvanceResult("installed", 0)
+    batch = todo[:max_writes]
+    for addr, value in batch:
+        service.write16(addr, value)
+        time.sleep(write_delay)
+    post_block = service.read_block(KEY_BLK)
+    post_current = bytes_at(post_block, KEY_BLK, KEY_RAM, 64)
+    remaining = _analyze_project_key(post_current)
+    written_addrs = {addr for addr, _v in batch}
+    if any(addr in written_addrs for addr, _v in remaining):
+        raise InstallError("公钥回读不符；请断电重启相机后重试。")
+    if remaining:
+        return AdvanceResult("reboot_required", len(remaining))
+    return AdvanceResult("installed", 0)
+
+
 def patch_project_key(
     service,
     *,
     write_delay: float = DEFAULT_WRITE_DELAY,
 ) -> bool:
-    """R2 part of the first persistent install: stage project public key in RAM.
-
-    Returns True if writes were made, False if it was already staged.
-    """
-    # One version-anchor check for the whole operation: 2 version reads
-    # + 2 block reads + at most 32 halfword writes = 36 commands. The earlier
-    # development patch wrote 32 halfwords with 34 commands and no version
-    # gate; the documented session budget was about 45. Unknown key or wrong
-    # firmware is refused before any write.
+    """Single-session R2 helper kept for direct API callers."""
     _check_versions(service)
     state = _read_project_key_state(service)
     if state == "project":
         return False
-    for i in range(0, 64, 2):
-        value = PROJECT_PUBLIC_KEY[i] | (PROJECT_PUBLIC_KEY[i + 1] << 8)
-        service.write16(KEY_RAM + i, value)
-        time.sleep(write_delay)
-    if _read_project_key_state(service) != "project":
-        raise InstallError("公钥回读不符；请断电重启相机后重试。")
-    return True
+    res = advance_project_key(service, max_writes=32, write_delay=write_delay)
+    return res.state == "installed"
 
 
 def _manifest() -> dict:
@@ -285,7 +317,15 @@ def _verify_asset(base: Path, item: dict, kind: str) -> None:
     path = base / item["relative_path"]
     if not path.is_file():
         raise InstallError(f"缺少{kind}：{item['relative_path']}")
-    if path.stat().st_size != item["size"] or _sha256_file(path) != item["sha256"]:
+    size = path.stat().st_size
+    if size < 1024:
+        head = path.read_bytes()
+        if b"https://git-lfs.github.com/spec/v1" in head:
+            raise InstallError(
+                f"检测到 {item['relative_path']} 是 Git LFS 占位文件，不是实际固件包。"
+                "请从 GitHub Release 页面下载 flash-assets-v1.5.zip 并解压到仓库根目录后重试。"
+            )
+    if size != item["size"] or _sha256_file(path) != item["sha256"]:
         raise InstallError(f"{kind}校验失败：{item['relative_path']}")
 
 
@@ -481,23 +521,36 @@ def cmd_ram(args) -> int:
 
 def cmd_flash_key(args) -> int:
     print("=" * 68)
-    print(" Flash 路线 · 第 1 步的 RAM 准备（R2；尚未写 Flash）")
+    print(" Flash 路线 · 第 1 步的 RAM 准备（R2，分 2 轮写入；尚未写 Flash）")
     print("=" * 68)
-    print("本命令只把项目公钥临时替换到 RAM 验签位置。相机会保持在此会话；")
-    print("拔掉 USB 后直接按回放键运行 SD 卡上的第 1 个升级包，不要先断电。")
+    print("本命令把项目公钥分两轮（16+16 半字）写入 RAM 验签位置，支持断点续传；")
+    print("全部写完后拔掉 USB，不要断电，直接按回放键运行 SD 卡上的第 1 个升级包。")
     print("进入工程模式前，请先确认相机的 Fn4 按钮功能已设为 AF/AE LOCK。")
     if not _ask_ready("确认相机已在工程模式、已插好含 key 阶段包的 SD 卡。"):
         return 0
-    try:
-        with _open_service(args.settle) as svc:
-            changed = patch_project_key(svc, write_delay=args.write_delay)
-        print("已在本次 RAM 中写入并校验项目公钥。" if changed else "RAM 中已经是项目公钥，无需重复写入。")
-        print("下一步：拔 USB，保持供电；按回放键，按相机提示确认更新到 Ver 1.51。")
-        return 0
-    except Exception as exc:
-        print(f"[停止] {exc}")
-        print("若写入中断，请给相机断电重启，让原厂 RAM 镜像重新载入，再重试本步骤。")
-        return 1
+    while True:
+        try:
+            with _open_service(args.settle) as svc:
+                result = advance_project_key(svc, write_delay=args.write_delay)
+        except Exception as exc:
+            print(f"\n[本次会话未完成] {exc}")
+            ans = input("拨电源开关 OFF（不要拔出电池），再保持 Fn4（已设为 AF/AE LOCK）+WB+DISP 拨回 ON；按 q 退出，Enter 重试：").strip().lower()
+            if ans == "q":
+                return 1
+            continue
+
+        if result.state == "installed":
+            print("\n" + "*" * 68)
+            print(" 已在本次 RAM 中写入并校验全部项目公钥（32/32 半字）。")
+            print(" 下一步：拔掉 USB，保持供电不要关机；直接按回放键，按相机提示确认更新到 Ver 1.51。")
+            print("*" * 68)
+            return 0
+
+        print(f"\n本轮已写入并回读；项目公钥还剩 {result.remaining}/32 个半字。")
+        print("请拨电源开关 OFF（不要拔出电池），保持 Fn4（已设为 AF/AE LOCK）+WB+DISP 拨回 ON 重进工程模式。")
+        print("进度保存在相机 RAM，下一轮只补写剩余半字。")
+        if not _ask_ready("重新进入工程模式并连接 USB 后，"):
+            return 1
 
 
 def cmd_flash_card(args) -> int:
