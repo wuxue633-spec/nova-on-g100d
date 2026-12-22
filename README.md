@@ -1,3 +1,18 @@
+# NOVA-on-G100D — v0.908-fluid-ui
+
+> 基于 [SodaPromise/nova-on-g100d](https://github.com/SodaPromise/nova-on-g100d) **v0.908 Preview** 的深度修复与体验优化分支，针对松下 LUMIX DC-G100D（固件 V1.5），RAM / Flash 两种模式均可使用。下载见 [Releases](https://github.com/wuxue633-spec/nova-on-g100d/releases/tag/v0.908-fluid-ui)。
+
+## 本分支改动（v0.908-fluid-ui）
+
+- **稳定性**：修复「LUMIX 格调」STD 死机（look_get 越界）；消除缓存行横条花纹；配置落盘从 ~4.5s 缩短至 ~0.6–0.8s（保留原子双写门禁）。
+- **渲染与动效**：45 行大条带 + 四分块脏区间局部缩放，整页 ~90ms → ~20–25ms；自适应 60fps 帧控与局部微动效（分类药丸跟随、单罐 3D 旋转入场、收藏脉冲等），可随时按键打断。
+- **UI**：胶片架重构为左侧分类栏 + 中央单罐界面，★ 收藏悬浮键；自定义 LUT 中文别名（`a:\LUTS\NAMES.TXT`）；内置筑紫 A 丸中文字库，零 SD I/O。
+- **构建**：`G100DLDR.BIN` 408,616 B，SHA-256 `28D7B98A4DE0BC5853EBF1EAC358C60C8F9295838DED8751F7D59F0520F1FDA2`。预编译文件在 `dist/firmware-v0.908-fluid-ui/`，RAM/Flash 安装包见 Release 附件。
+
+以下为上游 v0.908 原版说明：
+
+---
+
 **English** · [简体中文](#zh-cn)
 
 <a id="english"></a>
@@ -17,7 +32,7 @@
 <p align="center">
   <img alt="Camera: DC-G100D / MC3231" src="https://img.shields.io/badge/camera-DC--G100D%20%2F%20MC3231-FEB518?style=flat-square">
   <img alt="Firmware V1.5" src="https://img.shields.io/badge/firmware-V1.5-555?style=flat-square">
-  <img alt="Status: V0.91 Preview" src="https://img.shields.io/badge/status-V0.91%20Preview-orange?style=flat-square">
+  <img alt="Status: v0.908 developer preview" src="https://img.shields.io/badge/status-v0.908%20developer%20preview-orange?style=flat-square">
   <img alt="Licence: MIT + Commons Clause (not for sale)" src="https://img.shields.io/badge/licence-MIT%20%2B%20Commons%20Clause-blue?style=flat-square">
 </p>
 
@@ -48,11 +63,11 @@ This repository offers **two ways to run it on a stock V1.5 body**. Choose one:
   back when the camera still boots into its updater.
 
 > [!IMPORTANT]
-> **V0.91 Preview has been tested on hardware by the project maintainer.** V0.91 Preview ships in two `G100DLDR.BIN`
-> editions: **Standard (`main` branch, classic NOVA menu only)** and **S9 Menu Beta (`beta` branch, adding the Lumix S9
-> style Chinese unified menu)**. The application UI, photo tools, active video features and S9 Beta core workflow have
-> been verified on the DC-G100D, alongside offline ARM build checks, Windows simulator regression and installer
-> state-machine tests. Read [Safety and limitations](#safety-and-limitations) and
+> **v0.908 Preview has been tested on hardware by the project maintainer.** The v0.908 application, its UI and photo
+> tools, and every implemented video feature listed below have been accepted on the DC-G100D. The application also
+> passes the offline ARM build checks, Windows simulator regression and independent installer state-machine tests.
+> The **new unified host installer and packaged Flash update sequence are still being validated on hardware as this
+> exact release package**. Read [Safety and limitations](#safety-and-limitations) and
 > [first-time installation](docs/installation-first-time.md) before choosing a route.
 
 ## A look inside
@@ -70,7 +85,7 @@ This repository offers **two ways to run it on a stock V1.5 body**. Choose one:
   </tr>
 </table>
 
-These are 960×640 simulator captures of the classic NOVA interface; the 75% battery sample is fixed in
+These are 960×640 simulator captures from v0.908 before the contextual DISP update; the 75% battery sample is fixed in
 the simulator. More screens and notes: [docs/features.md](docs/features.md).
 
 ## What you get
@@ -92,7 +107,8 @@ the simulator. More screens and notes: [docs/features.md](docs/features.md).
   records; two built-in V-Log entries remain available without it. Card `.GX3` tables and short-name `.CUB` files in
   `LUTS` are supported.
 - **JPEG grain in photos**: Film default, Off, Low, Standard and High in Fine-tune. Every enabled level was confirmed on
-  camera. Grain is a JPEG development feature—RAW, movie and live-view grain are not part of it.
+  camera; v0.908 includes the tested placement and saving path. Grain is a JPEG development feature—RAW, movie and
+  live-view grain are not part of it.
 
 ### Overlays and framing
 
@@ -104,18 +120,14 @@ the simulator. More screens and notes: [docs/features.md](docs/features.md).
 
 - **Original NOVA touch menu** ported to the G100D: Looks, Video, Overlays, Interface, Tools and About tabs, plus
   film shelf, Live LUT library, tone tuner and colour mixer sub-pages.
-- **Simplified Chinese and English** UI support. The optional **S9 Menu Beta** edition (`beta` branch) renders directly
-  with the G100D's own stock Chinese font and an in-RAM glyph cache—no external font file is required.
-- **Optional S9 Menu Beta (`beta` branch)**: short-press `MENU` to open the Lumix S9-style Chinese unified menu (covering
-  40 native camera sub-screens plus NOVA tools), while holding the configured shortcut still opens classic NOVA.
-- **Instant half-shutter exit**: half-pressing the shutter (`S1`) from any NOVA screen immediately exits NOVA and returns
-  to live view for autofocus and shooting, matching stock camera behaviour.
+- **Simplified Chinese and English** with generated small-screen glyphs. v0.908 updates film details, loading prompts
+  and Live LUT list wrapping.
 - **Interface controls**: language, four accent colours (Lumix yellow, Leica red, Teal, Mono), open-NOVA long press on
   MENU / DISP. / Fn1, live-view status chip, screen startup indicator and touch-control enable.
 - **Touch and hardware keys** share the same menu rules. Tap rows, drag to scroll, swipe from the left edge to go back;
   key repeat and a 16-slot touch/key queue keep navigation responsive. PLAY opens film details from the shelf and
   closes NOVA from home.
-- **Contextual DISP preview**: only the current page and options that can usefully show a live preview are
+- **Contextual DISP preview** in v0.908: only the current page and options that can usefully show a live preview are
   exposed. In Video, the frequency item becomes available only while Synchro Scan is enabled.
 - **Battery beside the icon in five steps**: 100%, 75%, 50%, 20% and 5%, using the stock reporting levels.
 - **About page**: NOVA version, camera model, firmware, shutter count, power count, port credit and upstream NOVA
@@ -125,38 +137,14 @@ the simulator. More screens and notes: [docs/features.md](docs/features.md).
 
 - **Recording-time limit control**: remove the 4K 10-minute and FHD 29:59 caps in RAM to show the full card limit;
   restore stock limits without rebooting.
-- **FHD bitrate boost** *(temporarily removed in V0.91)*: stock 20–28 Mbps, 50 Mbps and 100 Mbps tiers are hidden while
-  high-bitrate stability is investigated.
-- **4K bitrate control** *(temporarily removed in V0.91)*: 125/150 Mbps experimental tiers are hidden while recording-stop
-  stability is investigated.
-- **OpenGate**: oversampled 4:3 capture for 4K 24p/25p/30p, 3968×2976 sensor window to 3328×2496 MP4 with AAC. Switch
+- **FHD bitrate boost**: stock 20–28 Mbps, 50 Mbps or 100 Mbps.
+- **4K bitrate control**: stock 100 Mbps, 125 Mbps or 150 Mbps; select a card appropriate for the higher rates.
+- **Open Gate**: oversampled 4:3 capture for 4K 24p/25p/30p, 3968×2976 sensor window to 3328×2496 MP4 with AAC. Switch
   through playback once after toggling to reinitialize the pipeline.
 - **Synchro Scan**: 0.1 Hz shutter-frequency control for M/S video, with tune/rollback and recording-state guards.
 - **Frequency** from 24.0 to 1000.0 Hz in 0.1 Hz steps, with contextual DISP preview while Synchro Scan is enabled.
 
 Every option, range and behaviour is documented in **[docs/features.md](docs/features.md)**.
-
-## Changelog
-
-### V0.91 Preview
-
-- **Dual release editions**:
-  - **Standard (`main` branch)**: classic NOVA only; short-pressing `MENU` always opens the stock Panasonic menu.
-  - **S9 Menu Beta (`beta` branch)**: adds the Lumix S9-style Chinese unified menu on short `MENU`, while long-pressing
-    the configured shortcut still opens classic NOVA. Switching between Standard and S9 Beta only requires replacing
-    `G100DLDR.BIN` on the SD card root (both editions lock their menu mode independently of `NOVA.CFG`).
-- **Fixes & improvements (both editions)**:
-  - Fixed a consistent freeze when switching back to the stock LUMIX `STD` Photo Style from any loaded film.
-  - Added instant half-shutter (`S1`) exit from any NOVA screen back to live view and autofocus.
-  - Temporarily removed unstable experimental high-bitrate video options (FHD bitrate boost and 4K bitrate control).
-  - Kept the English `OpenGate` naming in the UI and reduced unnecessary live-view status chip redraws.
-- **S9 Menu Beta highlights (`beta` branch)**:
-  - Renders Chinese text with the camera's own stock font via UI-task serialization and an in-RAM glyph cache (no external
-    font file needed).
-  - Bridges 40 native G100D sub-screens, fixes the cold-boot Photo Style exit reboot, and uses batched dirty-band flushes
-    for smoother transitions.
-  - *Known Beta caveats*: returning from Photo Style may briefly flash 1–2 frames of live view before S9 reappears; popup
-    slide-in animations can show minor single-buffer tearing.
 
 ## How it works
 
@@ -248,9 +236,8 @@ and failure boundaries: **[Persistent Flash mode](docs/flash-mode.md)** and
 
 ## Updating and turning NOVA off
 
-- **Updating or switching editions:** replace `G100DLDR.BIN` (and optionally `NOVALUTS.BIN`) on the SD root with a newer
-  verified build, keeping `NOVA.CFG` and personal `LUTS`. Switching between **Standard** and **S9 Menu Beta** only
-  requires swapping `G100DLDR.BIN` and power-cycling with a battery pull. No camera Flash rewrite is needed in either route.
+- **Update the app:** replace `G100DLDR.BIN` and optionally `NOVALUTS.BIN` on the SD root with a newer verified release;
+  keep `NOVA.CFG` and personal `LUTS`. No camera Flash rewrite is needed for app updates in either route.
 - **Temporary RAM:** after the first activation, a power-switch restart within the same battery session can reuse the
   RAM loader. Removing the battery clears it; insert it again and run `ram`. `ram --status` checks status and
   `ram --restore-hook` restores the RAM hook before a reboot.
@@ -265,7 +252,7 @@ The preview assets are in this repository; no separate installer app is required
 
 | Path | What it is |
 |---|---|
-| [`dist/firmware-v0.91/`](dist/firmware-v0.91) | Prebuilt V0.91 Preview **Standard** `G100DLDR.BIN` (395,464 B), **S9 Menu Beta** `beta/G100DLDR.BIN` (395,468 B), and optional `NOVALUTS.BIN` (721,120 B). Verify with [`dist/SHA256SUMS.txt`](dist/SHA256SUMS.txt). |
+| [`dist/firmware-v0.908/`](dist/firmware-v0.908) | Prebuilt `G100DLDR.BIN` (413,216 B) and optional `NOVALUTS.BIN` (721,120 B). Verify with [`dist/SHA256SUMS.txt`](dist/SHA256SUMS.txt). |
 | [`installer/`](installer/) | Windows entry `g100d_installer.py`, USB transport, pinned RAM image, staged Flash containers and offline tests |
 | [`developer/`](developer/) | Camera source, PC simulator, build notes, installer architecture and validation plan |
 | [`docs/`](docs/) | User guide, route details, screenshots and troubleshooting |
@@ -308,10 +295,9 @@ Please read this — it is short.
 - **Do not judge a suspended application by Flash health.** If the card application hangs while stock boot is healthy,
   remove power and the NOVA card, then power up. An installed Flash loader or damaged stock early boot is a different
   failure class.
-- **V0.91 Preview application is hardware-tested.** The maintainer confirmed the V0.91 UI, film/LUT/tone tools, JPEG
-  grain, half-shutter exit, photo and playback behaviour, and active video controls (recording-time limit removal,
-  OpenGate and Synchro Scan), plus S9 Menu Beta on the DC-G100D. Unstable high-bitrate options are temporarily removed in
-  this release.
+- **v0.908 application is hardware-tested.** The owner confirmed the v0.908 UI, film/LUT/tone tools, JPEG grain, photo
+  and playback behaviour, and all implemented video controls including Open Gate, bitrate/limit changes and Synchro
+  Scan. The new Windows RAM/Flash installer commands are the part still undergoing hardware acceptance as this package.
 - **Loader internals.** The current 92-byte Stage-1 reloads on each SD mount; the application's task-alive check keeps
   it from creating a duplicate task. See [developer docs](developer/docs/STARTUP.md) for the implementation detail.
 
@@ -329,8 +315,8 @@ you accept the R3 risk.
 <summary><b>Will NOVA change my photos when a feature is off?</b></summary>
 
 The stock camera path is used when the menu is closed and no NOVA effect is active. NOVA runs alongside the stock
-firmware; video controls change capture parameters only when selected. The V0.91 Preview features listed on this page
-have been tested on the camera.
+firmware; video controls change capture parameters only when selected. The v0.908 features listed on this page have
+been tested on the camera.
 </details>
 
 <details>
@@ -401,7 +387,7 @@ developer/         camera source, PC simulator, build notes, installer internals
   docs/            startup, imaging, battery and JPEG-grain notes
   DEVELOPERS.md    build, architecture, memory, tests and data-file reference
   INSTALLER.md     RAM/Flash installer design, USB transport, safety invariants, package handling
-  TESTPLAN.md      hardware-confirmed V0.91 scope, offline evidence and installer acceptance checklist
+  TESTPLAN.md      hardware-confirmed v0.908 scope, offline evidence and installer acceptance checklist
 installer/         Python engine, pinned RAM image, signed Flash assets, offline tests
 tools/release/     changelog and maintainer release checklist
 dist/              prebuilt core application and optional resource pack
@@ -431,8 +417,9 @@ Start here: **[developer/DEVELOPERS.md](developer/DEVELOPERS.md)**. Installer de
   The optional resource pack carries 326 LUT records derived from the upstream pack. Keep the original notices with
   redistributed data.
 - **Fonts** — **Barlow** (SIL OFL 1.1), **Noto Sans** (SIL OFL) and **Material Symbols** (Apache-2.0) are credited by
-  upstream NOVA. The S9 Menu Beta renders Chinese text directly through the camera's own stock font service; no external
-  Chinese font file is redistributed here.
+  upstream NOVA. The G100D Simplified Chinese bitmap glyphs use **HarmonyOS Sans SC (鸿蒙黑体)** Medium/Bold, the
+  distinguished Chinese typeface selected for this port. Source builds regenerate glyphs from locally supplied font
+  files; no standalone HarmonyOS font file is redistributed here.
 - **Signed G100D containers** — files in `installer/flash_assets/` are modified DC-G100D V1.5 update containers built for
   this interoperability project and signed with the project key. They are not Panasonic releases. The restore
   container has all 37 official component contents unchanged; container version, header and signature differ.
@@ -463,7 +450,7 @@ See the full [third-party notices](THIRD_PARTY_NOTICES.md). The upstream licence
 <p align="center">
   <img alt="机型：DC-G100D / MC3231" src="https://img.shields.io/badge/camera-DC--G100D%20%2F%20MC3231-FEB518?style=flat-square">
   <img alt="固件 V1.5" src="https://img.shields.io/badge/firmware-V1.5-555?style=flat-square">
-  <img alt="状态：V0.91 Preview" src="https://img.shields.io/badge/status-V0.91%20Preview-orange?style=flat-square">
+  <img alt="状态：v0.908 开发预览" src="https://img.shields.io/badge/status-v0.908%20developer%20preview-orange?style=flat-square">
   <img alt="许可：MIT + Commons Clause（不可售卖）" src="https://img.shields.io/badge/licence-MIT%20%2B%20Commons%20Clause-blue?style=flat-square">
 </p>
 
@@ -488,7 +475,7 @@ See the full [third-party notices](THIRD_PARTY_NOTICES.md). The upstream licence
 - **持久 Flash 模式（进阶）**：由相机自己的升级器写入两个项目签名包，在 Flash 中留下项目公钥和 92 B 的 SD 加载器。此后每次开机从卡上载入 NOVA，更换或取出电池仍保留。恢复包可由相机升级器写回官方组件内容。
 
 > [!IMPORTANT]
-> **V0.91 Preview 已由项目维护者在实机上测试验收。** V0.91 Preview 提供两个 `G100DLDR.BIN` 版本：**标准版（`main` 分支，仅经典 NOVA 菜单）** 与 **S9 菜单 Beta 版（`beta` 分支，新增 Lumix S9 风格中文统一菜单）**。应用界面、胶片与调色工具、JPEG 颗粒、当前启用的视频功能以及 S9 Beta 核心流程均已在 DC-G100D 实机验证，并通过离线 ARM 构建检查、Windows 模拟器回归和安装器状态机测试。操作前请阅读[安全与限制](#安全与限制)和[首次安装](docs/installation-first-time.md)。
+> **v0.908 Preview 应用已由项目维护者在实机上测试验收。** v0.908 的界面、胶片与调色工具、JPEG 颗粒、拍摄回放以及下文列出的全部已实现视频功能均已在 DC-G100D 上验收。应用同时通过离线 ARM 构建检查、Windows 模拟器回归和独立安装器状态机测试。**新的统一主机安装器与封装后的 Flash 更新流程，作为这个确切发布包仍在完成实机验收。** 操作前阅读[安全与限制](#安全与限制)和[首次安装](docs/installation-first-time.md)。
 
 ## 界面一览
 
@@ -505,7 +492,7 @@ See the full [third-party notices](THIRD_PARTY_NOTICES.md). The upstream licence
   </tr>
 </table>
 
-截图为经典 NOVA 界面的 960×640 模拟器画面；75% 电量是模拟器固定样例。更多截图与说明见 [docs/features.md](docs/features.md)。
+截图为 v0.908 调整 DISP 透视前的 960×640 模拟器画面；75% 电量是模拟器固定样例。更多截图与说明见 [docs/features.md](docs/features.md)。
 
 ## 功能
 
@@ -517,7 +504,7 @@ See the full [third-party notices](THIRD_PARTY_NOTICES.md). The upstream licence
 - **影调微调 Tone tuner**：对比度、阴影、高光、中间调 −50…+50；黑位、白位 0…30%，实时曲线对照原厂基线。
 - **八色彩色混合器 Colour mixer**：红、橙/肤色、黄、绿、青、蓝、紫、洋红八路独立饱和度 −100…+100%，色相偏移 −24…+24，并有综合彩条视图。
 - **Live LUT**：实时预览与 9×9×9 色表烘焙；按组浏览资源库和卡载自定义 LUT，首尾行循环跳转；卡载 LUT 可选相机风格或 V-Log L 输入基底。可选 `NOVALUTS.BIN` 提供 326 条胶片 LUT，不装资源包也有两条内置 V-Log 条目。支持卡上 `.GX3` 及 `LUTS` 下的 8.3 短名 `.CUB`。
-- **照片 JPEG 原生颗粒**：微调页提供胶片默认、关闭、弱、标准、强五档；每个启用档位均已在机身确认。颗粒只属于 JPEG 显影，RAW、视频及实时取景颗粒不在该功能内。
+- **照片 JPEG 原生颗粒**：微调页提供胶片默认、关闭、弱、标准、强五档；每个启用档位均已在机身确认，v0.908 的入口位置与保存/激活路径已验收。颗粒只属于 JPEG 显影，RAW、视频及实时取景颗粒不在该功能内。
 
 ### 构图与覆盖层
 
@@ -528,9 +515,7 @@ See the full [third-party notices](THIRD_PARTY_NOTICES.md). The upstream licence
 ### 相机界面
 
 - **原版 NOVA 触控菜单**移植到 G100D：Looks、Video、Overlays、Interface、Tools、About 六个主标签，以及胶片架、Live LUT 库、影调曲线、彩色混合器等子页。
-- **简体中文与英文**：界面支持中英文切换；可选的 **S9 菜单 Beta 版（`beta` 分支）** 直接调用 G100D 原厂中文字库并配合内存字形缓存渲染，无需额外字体文件。
-- **可选 S9 菜单 Beta 版（`beta` 分支）**：短按 `MENU` 呼出 Lumix S9 风格中文统一菜单（整合 40 项原厂二级设置与 NOVA 工具），长按自定义快捷键仍呼出经典 NOVA。
-- **任意界面半按快门即时退出**：在任意 NOVA 页面下只要半按快门（`S1`），就会立即退出 NOVA 回到取景对焦，操作逻辑与原厂固件保持一致。
+- **简体中文与英文**：小屏中文点阵使用**鸿蒙黑体 HarmonyOS Sans SC**（Medium/Bold）生成。v0.908 更新胶片详情、加载提示、Live LUT 首尾跳转和上下文 DISP 透视。
 - **界面设置**：即时切换语言；四种强调色（Lumix yellow、Leica red、Teal、Mono）；长按 MENU / DISP. / Fn1 呼出 NOVA；实时取景状态条；启动提示；触控开关。
 - **触屏与按键统一逻辑**：点按条目、拖动滚动、从左边缘滑回；按键连发与 16 槽按键/触控队列提升响应。胶片架内 PLAY 打开胶片详情，首页 PLAY 关闭 NOVA 回到原厂取景。
 - **上下文 DISP 透视**：只对当前页面与可实时调节的控件开放；视频页频率项仅在 Synchro Scan 开启时可透视。
@@ -540,30 +525,13 @@ See the full [third-party notices](THIRD_PARTY_NOTICES.md). The upstream licence
 ### 视频
 
 - **录像时长限制控制**：在 RAM 中解除 4K 10 分钟、FHD 29:59 限制，显示 SD 卡可用上限；可随时恢复原厂限制。
-- **FHD 码率提升** *(V0.91 临时移除)*：原厂 20–28 Mbps、50 Mbps、100 Mbps 三档当前已临时隐藏，待后续进一步排查高码率录像稳定性后再恢复。
-- **4K 码率控制** *(V0.91 临时移除)*：125 Mbps、150 Mbps 实验档位当前已临时隐藏，待后续排查停录稳定性后再恢复。
-- **OpenGate**：4K 24p/25p/30p 的超采样 4:3 片门全开，3968×2976 传感器窗口采集、输出 3328×2496 MP4 + AAC；切换后经一次回放/半按快门完成管线重新初始化。
+- **FHD 码率提升**：原厂 20–28 Mbps、50 Mbps、100 Mbps 三档。
+- **4K 码率控制**：原厂 100 Mbps、125 Mbps、150 Mbps；高码率请搭配相应速度的存储卡。
+- **Open Gate**：4K 24p/25p/30p 的超采样 4:3 片门全开，3968×2976 传感器窗口采集、输出 3328×2496 MP4 + AAC；切换后经一次回放/半按快门完成管线重新初始化。
 - **Synchro Scan 同步扫描**：视频 M/S 模式的快门频率转曝光行时序控制，0.1 Hz 步进，支持录制状态限制与调节失败回滚。
 - **Frequency 频率**：24.0–1000.0 Hz，0.1 Hz 步进，用于消除 LED 屏幕/灯光频闪；启用同步扫描时可实时透视。
 
 以上功能及范围详见 [docs/features.md](docs/features.md)。
-
-## 更新日志
-
-### V0.91 Preview
-
-- **双版本并行发布**：
-  - **标准版（`main` 分支，无 S9 菜单）**：仅保留经典 NOVA；短按 `MENU` 始终进入松下原厂菜单，适合追求稳定日常使用的用户。
-  - **S9 菜单 Beta 版（`beta` 分支）**：短按 `MENU` 进入 Lumix S9 风格中文统一菜单，长按已配置的快捷键仍进入经典 NOVA。两个版本之间切换只需替换 SD 卡根目录的 `G100DLDR.BIN`（两版各自锁定菜单模式，不会受旧 `NOVA.CFG` 互相干扰）。
-- **通用修复与优化（两版共享）**：
-  - 修复在任意胶片下切回 LUMIX 原厂 `STD` 格调时固定卡死的问题；
-  - 新增任意 NOVA 界面半按快门（`S1`）即时退出并返回取景对焦；
-  - 临时移除不稳定的实验性高码率视频档位（FHD 码率提升、4K 码率控制）；
-  - 界面名称统一保留 `OpenGate`，并减少取景状态条不必要的重复绘制。
-- **S9 菜单 Beta 版说明（`beta` 分支）**：
-  - 通过 UI 任务串行化直接调用相机原厂中文字库，配合内存字形缓存，无需外置字体文件；
-  - 接管 40 项 G100D 原厂二级设置界面，修复冷开机进出「照片格调」触发重启的问题，并通过批量刷缓存提升页面切换流畅度；
-  - *Beta 已知小现象*：从「照片格调」返回 S9 菜单时，屏幕可能会闪过 1–2 帧取景画面；弹窗滑入动画存在轻微单缓冲撕裂感。
 
 ## 工作原理
 
@@ -637,7 +605,7 @@ python -B installer/g100d_installer.py flash-card --step loader --sd E:\
 
 ## 更新与关闭 NOVA
 
-- **更新应用与切换版本**：用较新且已核验的 `G100DLDR.BIN`/`NOVALUTS.BIN` 替换 SD 根目录文件，保留 `NOVA.CFG` 和个人 `LUTS`。在**标准版**与 **S9 菜单 Beta 版**之间切换，也只需替换根目录 `G100DLDR.BIN` 并拔电池重开即可；两条路线都不需要为应用更新重写 Flash。
+- **更新应用**：用较新且已核验的 `G100DLDR.BIN`/`NOVALUTS.BIN` 替换 SD 根目录文件，保留 `NOVA.CFG` 和个人 `LUTS`。两条路线都不需要为应用更新重写 Flash。
 - **临时 RAM**：电池未拔的电源开关重启可继续加载；拔出电池后重新装入并重跑 `ram`。`ram --status` 只读查看，`ram --restore-hook` 在重启前撤销 RAM 钩子。
 - **持久 Flash**：加载器跨换电池保留。移除 `G100DLDR.BIN` 或卡就回原厂路径。恢复官方组件内容：先把卡上应用移到备份目录，再运行 `flash-card --step restore --sd E:\`，插卡后按回放键确认。
 - 更多：[使用 NOVA](docs/using-nova.md)。
@@ -646,7 +614,7 @@ python -B installer/g100d_installer.py flash-card --step loader --sd E:\
 
 | 路径 | 内容 |
 |---|---|
-| [`dist/firmware-v0.91/`](dist/firmware-v0.91) | 预编译 V0.91 Preview **标准版** `G100DLDR.BIN`（395,464 B）、**S9 菜单 Beta 版** `beta/G100DLDR.BIN`（395,468 B）与可选 `NOVALUTS.BIN`（721,120 B）；用 [`dist/SHA256SUMS.txt`](dist/SHA256SUMS.txt) 核对 |
+| [`dist/firmware-v0.908/`](dist/firmware-v0.908) | 预编译核心 `G100DLDR.BIN`（413,216 B）与可选 `NOVALUTS.BIN`（721,120 B）；用 [`dist/SHA256SUMS.txt`](dist/SHA256SUMS.txt) 核对 |
 | [`installer/`](installer/) | Windows 入口 `g100d_installer.py`、USB 传输、固定 RAM 镜像、Flash 签名包与离线测试 |
 | [`developer/`](developer/) | 相机源码、PC 模拟器、构建与架构说明、安装器内部文档、测试计划 |
 | [`docs/`](docs/) | 用户指南、两条路线、截图、排错 |
@@ -669,7 +637,7 @@ python -B installer/g100d_installer.py flash-card --step loader --sd E:\
 - **RAM 模式不改 Flash。** 预期最坏情况是本次会话挂起或黑屏；断开全部供电（拔出电池）回原厂 RAM。钩子写到一半也由拔出电池清除。操作时避免打断卡写入并备份卡数据。
 - **Flash 模式是唯一不可逆风险点。** 安装写两次、恢复写一次。掉电、接点不良或早期启动失败可能让机身无法启动，未验证独立救砖方法。使用满电、可靠直连并保持全程不中断；恢复包不是独立救砖服务。
 - **区分卡上应用挂起与机身启动失败。** 应用卡死而原厂启动链健康时，断开供电并移除 NOVA 卡再上电；已写 Flash 加载器或原厂早期路径故障是另一类问题，换卡无法撤销。
-- **V0.91 Preview 应用已经实机验收。** 维护者确认 V0.91 的界面、胶片/LUT/影调工具、半按快门退出、照片与回放、JPEG 颗粒，以及录像时长限制解除、OpenGate、Synchro Scan 和 S9 菜单 Beta 核心流程均已在 DC-G100D 上实机验证。不稳定的高码率实验项已在本版本临时移除。
+- **v0.908 应用已经实机验收。** 维护者确认 v0.908 的界面、胶片/LUT/影调工具、照片与回放、JPEG 颗粒，以及 Open Gate、码率/时长限制和 Synchro Scan 等全部已实现视频功能均已通过。作为这个确切发布包仍在进行实机验收的是新的 Windows RAM/Flash 安装流程。
 - **加载器内部说明。** 当前 92 B Stage-1 每次 SD 挂载都会重新读入应用，应用通过任务存活检查避免重复创建任务；这是实现细节，详见[开发文档](developer/docs/STARTUP.md)。
 
 ## 常见问题
@@ -683,7 +651,7 @@ python -B installer/g100d_installer.py flash-card --step loader --sd E:\
 <details>
 <summary><b>关闭功能后会影响我的照片吗？</b></summary>
 
-菜单关闭且未启用 NOVA 效果时使用原厂路径。NOVA 与原厂固件并行运行；视频选项只在主动选择时改变采集参数。本页列出的 V0.91 Preview 功能已经过相机测试。
+菜单关闭且未启用 NOVA 效果时使用原厂路径。NOVA 与原厂固件并行运行；视频选项只在主动选择时改变采集参数。本页列出的 v0.908 功能已经过相机测试。
 </details>
 
 <details>
@@ -765,7 +733,7 @@ dist/              预编译核心应用与可选资源包
   - 可选资源包中的 326 条 LUT 记录由上游资源包派生；再分发时须保留原声明。
 - **字体与字形**：
   - 上游 NOVA 使用的 **Barlow**（SIL OFL 1.1）、**Noto Sans**（SIL OFL）、**Material Symbols**（Apache-2.0）。
-  - S9 菜单 Beta 版直接调用相机原厂中文字库渲染中文，仓库不附带或分发额外中文字体文件。
+  - 本 G100D 中文点阵使用 **鸿蒙黑体 HarmonyOS Sans SC** Medium/Bold 生成，是本移植选用的中文小屏字形来源。源码构建从本机提供的字体重新生成；仓库不附独立 HarmonyOS 字体文件。
 - **已签名 G100D 容器**：`installer/flash_assets/` 是本项目为互操作性研究构建的修改版 DC-G100D V1.5 更新容器，由项目密钥签名，不是 Panasonic 发布物。恢复容器 37 个官方组件内容逐字节未改，仅容器版本/头/签名不同；各包不改写版本戳，相机显示的固件版本仍为原厂 V1.5。
 - **商标与品牌名称**：胶片和品牌名称仅用于识别外观大致对应的胶片风格；NOVA 与 Kodak、Fujifilm、CineStill 或其他商标所有者均无关联，也未获其认可或赞助。Panasonic、LUMIX 用于识别支持的相机平台，本项目同样独立于 Panasonic。
 
