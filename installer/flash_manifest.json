@@ -45,8 +45,8 @@
       "relative_path": "dist/firmware-v0.91/G100DLDR.BIN",
       "target_name": "G100DLDR.BIN",
       "version": "V0.91-s9-fluid-ui",
-      "size": 399800,
-      "sha256": "c63659e22eabc4874ec2a3d33db11df741a1330ea02f99d8f336b8243ffc3f0e",
+      "size": 399796,
+      "sha256": "cd3af4e9f0e57cf1512158cc9008e6dd220b7fca1b1ffc9b5bea20664ceebd9a",
       "required_for_boot": true
     },
     {

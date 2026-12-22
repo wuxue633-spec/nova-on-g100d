@@ -9,7 +9,7 @@ cc=tool+'gcc.exe'
 def read(p):return p.read_text(encoding='utf8')
 def save(p,s):p.write_text(s,encoding='utf8');return p
 def make(name):
- slots=16 if name=='standard' else (int(name[5:]) if name.startswith('cache') else 0)
+ slots=12 if name=='standard' else (int(name[5:]) if name.startswith('cache') else 0)
  full=slots or name in ['menu','lean','trim']
  lean=slots or name in ['lean','trim']
  out=d/name;out.mkdir(exist_ok=True)
