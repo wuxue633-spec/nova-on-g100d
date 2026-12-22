@@ -42,16 +42,16 @@
   "app_assets": [
     {
       "id": "app",
-      "relative_path": "dist/firmware-v0.91/G100DLDR.BIN",
+      "relative_path": "dist/firmware-v0.908-fluid-ui/G100DLDR.BIN",
       "target_name": "G100DLDR.BIN",
-      "version": "V0.91-fluid-ui",
+      "version": "V0.908-fluid-ui",
       "size": 408616,
       "sha256": "28d7b98a4de0bc5853ebf1eac358c60c8f9295838ded8751f7d59f0520f1fda2",
       "required_for_boot": true
     },
     {
       "id": "optional_luts",
-      "relative_path": "dist/firmware-v0.91/NOVALUTS.BIN",
+      "relative_path": "dist/firmware-v0.908-fluid-ui/NOVALUTS.BIN",
       "target_name": "NOVALUTS.BIN",
       "size": 721120,
       "sha256": "bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8",
