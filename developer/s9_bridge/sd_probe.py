@@ -19,7 +19,7 @@ def probe(case):
  data=stage.read_bytes()
  start=0x5380000
  assert data[:4]==b'G100' and len(data)==meta['used'][0]==sy['__img_end']-start
- assert sy['g100d_ldr_entry']==start+4 and b'V0.91 Preview' in data
+ assert sy['g100d_ldr_entry']==start+4 and b'v0.908 Preview' in data
  assert sy['__cache_start']>=start+len(data) and sy['__cache_end']<=sy['g_state']
  assert sy['__far_start']<=sy['gd_worker']<sy['__far_end']
  raw=elf.read_bytes()
@@ -54,7 +54,7 @@ def probe(case):
   assert u.mem_read(sy['g_state'],4)==b'NOVA'
   assert u.mem_read(sy['__cache_end']-4,4)==b'ZZZZ'
   results.append(tid)
- report=dict(version='V0.91 Preview',base='c4b6ae4',case=case,sha256=sha(data),elf_sha256=sha(raw),memory=meta,task_creation_stub=results,stock_write_transport=False,device_tested=False)
+ report=dict(version='V0.908-fluid-ui',base='c4b6ae4',case=case,sha256=sha(data),elf_sha256=sha(raw),memory=meta,task_creation_stub=results,stock_write_transport=False,device_tested=False)
  print(case,len(data),sha(data),'SD load probe OK')
  return data,report
 if __name__=='__main__':
