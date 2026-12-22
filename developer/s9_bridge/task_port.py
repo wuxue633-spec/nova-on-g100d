@@ -172,37 +172,51 @@ static void gd_disp_poll(void)
     g_heartbeat = 0u;
 }''')
  edit('''    u32 *osd = (u32 *)front;
-    int sent = 0;
-    for (int y0 = 0, i = 0; y0 < SCR_H; y0 += BAND_H, i++) {
-        if (!g_state.menu_open) { g_hash_valid = 0; return sent; }
-        g_band(g_band_buf, y0, BAND_H);
+    int sent_tiles = 0;
+    int max_y = (top_only && g_hash_valid) ? (BAND_H * 2) : SCR_H;
+    for (int y0 = 0, i = 0; y0 < max_y; y0 += BAND_H, i++) {
+        if (!g_state.menu_open) { g_hash_valid = 0; return sent_tiles; }
+        int bh = (y0 + BAND_H <= SCR_H) ? BAND_H : (SCR_H - y0);
+        g_band(g_band_buf, y0, bh);
         menu_draw();
-        u32 hs = g_band_hash();
-        if (g_hash_valid && s_band_hash[i] == hs) continue;
-        s_band_hash[i] = hs;
+        u32 th[4];
+        band_tile_hashes(g_band_buf, bh, th);
         int dy0 = (y0 * 4) / 3;
-        int dh  = (BAND_H * 4) / 3;
-        scale43_band(g_band_buf, BAND_H, osd, dy0, (int)G100D_OSD_STRIDE, phase_a.scale_row, phase_b.scale_row, 1);
-        osd_flush_rows(front, dy0, dh);
-        sent++;
+        int t = 0;
+        while (t < 4) {
+            if (g_hash_valid && s_tile_hash[i][t] == th[t]) { t++; continue; }
+            int t0 = t;
+            while (t < 4 && (!g_hash_valid || s_tile_hash[i][t] != th[t])) {
+                s_tile_hash[i][t] = th[t];
+                t++;
+            }
+            /* scale43_band_x scales & flushes ONLY dirty 240-px tiles (exact 64B cache-line aligned!) */
+            scale43_band_x(g_band_buf, bh, t0 * 180, t * 180, osd, dy0, (int)G100D_OSD_STRIDE, scale_a, scale_b, 1);
+            sent_tiles += (t - t0);
+        }
     }''', '''    u32 *osd = (u32 *)front;
-    int min_dy = G100D_SCR_H, max_dy = 0;
-    int sent = 0;
-    for (int y0 = 0, i = 0; y0 < SCR_H; y0 += BAND_H, i++) {
-        if (!g_state.menu_open) { g_hash_valid = 0; return sent; }
-        g_band(g_band_buf, y0, BAND_H);
+    int sent_tiles = 0;
+    int max_y = (top_only && g_hash_valid) ? (BAND_H * 2) : SCR_H;
+    for (int y0 = 0, i = 0; y0 < max_y; y0 += BAND_H, i++) {
+        if (!g_state.menu_open) { g_hash_valid = 0; return sent_tiles; }
+        int bh = (y0 + BAND_H <= SCR_H) ? BAND_H : (SCR_H - y0);
+        g_band(g_band_buf, y0, bh);
         menu_draw();
-        u32 hs = g_band_hash();
-        if (g_hash_valid && s_band_hash[i] == hs) continue;
-        s_band_hash[i] = hs;
+        u32 th[4];
+        band_tile_hashes(g_band_buf, bh, th);
         int dy0 = (y0 * 4) / 3;
-        int dh  = (BAND_H * 4) / 3;
-        scale43_band(g_band_buf, BAND_H, osd, dy0, (int)G100D_OSD_STRIDE, phase_a.scale_row, phase_b.scale_row, 1);
-        if (dy0 < min_dy) min_dy = dy0;
-        if (dy0 + dh > max_dy) max_dy = dy0 + dh;
-        sent++;
-    }
-    if (sent && max_dy > min_dy) osd_flush_rows(front, min_dy, max_dy - min_dy);''')
+        int t = 0;
+        while (t < 4) {
+            if (g_hash_valid && s_tile_hash[i][t] == th[t]) { t++; continue; }
+            int t0 = t;
+            while (t < 4 && (!g_hash_valid || s_tile_hash[i][t] != th[t])) {
+                s_tile_hash[i][t] = th[t];
+                t++;
+            }
+            scale43_band_x(g_band_buf, bh, t0 * 180, t * 180, osd, dy0, (int)G100D_OSD_STRIDE, scale_a, scale_b, 1);
+            sent_tiles += (t - t0);
+        }
+    }''')
  edit('''    char ctxt[80];
     int ck = feat_chip_text(ctxt);
     if (!ck) {
@@ -286,7 +300,8 @@ static void gd_disp_poll(void)
         }
         g_hold_active = 0u;
     }''')
- edit('static g100d_phase_scratch phase_b;', 'static g100d_phase_scratch phase_b FAR;')
+ edit('static u32 scale_b[960];', 'static u32 scale_b[960] FAR;')
+ edit('lut_bake_final(g_lut_tmp)', 'lut_bake_final(g_lut_tmp, (u8 *)scale_b)')
  edit('    ensure_disp_hook();\n\n    if (!p_recording()) jpeg_attach();', '''    ensure_disp_hook();
     if (!g_ui_hook_ok) {
         gd_ui_orig = (gd_disp_fn_t)0x04C37A8Bu;
@@ -332,7 +347,7 @@ static void gd_disp_poll(void)
  body=body.replace('                g_wait_release = 1u;','                if (g_prev_held) g_wait_release = 1u;')
  body=body.replace('while (g_kq_tail != g_kq_head)', 'while (menu_is_open() && g_kq_tail != g_kq_head)')
  body=body.replace('            if (g_need_vis_sync) {','            if (menu_is_open() && g_need_vis_sync) {')
- body=body.replace('                int sent = render_nova_front();','                int sent = menu_is_open()?render_nova_front():0;')
+ body=body.replace('                int sent_tiles = render_nova_front(keepalive);','                int sent_tiles = menu_is_open()?render_nova_front(keepalive):0;')
  s=s[:i]+'        if (!gd_menu_step()) {\n            gd_disp_poll();\n'+s[j+len('        } else {\n'):]
  edit('            nova_sleep(25);', '            nova_sleep(25);')
  edit('''            if (g_need_vis_sync) {

@@ -450,12 +450,14 @@ def find_cjk_font(prefer_bold=False):
         return override
     candidates = (
         [
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "fonts", "font", "font.ttf"),
             r"C:\Windows\Fonts\HarmonyOS_Sans_SC_Bold.ttf",
             r"C:\Windows\Fonts\HarmonyOS_Sans_SC_Medium.ttf",
             r"C:\Windows\Fonts\msyhbd.ttc",
         ]
         if prefer_bold
         else [
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..", "fonts", "font", "font.ttf"),
             r"C:\Windows\Fonts\HarmonyOS_Sans_SC_Medium.ttf",
             r"C:\Windows\Fonts\HarmonyOS_Sans_SC_Regular.ttf",
             r"C:\Windows\Fonts\msyh.ttc",
@@ -479,8 +481,13 @@ def quantize_crisp_4bit(p: int) -> int:
     v = int(round((t ** 0.85) * 15.0))
     return 1 if v < 1 else (15 if v > 15 else v)
 
-def render_pack(font_path, px_size, line_h, baseline, codepoints):
+def render_pack(font_path, px_size, line_h, baseline, codepoints, weight=None):
     font = ImageFont.truetype(font_path, px_size)
+    if weight is not None:
+        try:
+            font.set_variation_by_axes([weight])
+        except Exception:
+            pass
     cps = []
     glyphs = []
     blob = bytearray()
@@ -524,7 +531,7 @@ def main():
     # - sm (13px): ALL characters (help lines, subtitles, small labels, and fallback)
     # - md (18px): ONLY characters used in short UI labels/titles/choices (len <= 16 chars)
     #   Zero visual loss because long help text only ever uses F_SMALL/F_SM/F_XS!
-    TRANSLATIONS.update({'Image Quality': '图像质量', 'Focus': '聚焦', 'Flash': '闪光', 'Others (Photo)': '其他（照片）', 'Image Format': '影像格式', 'Audio': '音频', 'Others (Video)': '其他（视频）', 'Focus/Shutter': '对焦/释放快门', 'Operation': '操作', 'Monitor / Display (Photo)': '显示（照片）', 'Monitor / Display (Video)': '显示（视频）', 'Lens / Others': '镜头/其他', 'Card/File': '存储卡与文件', 'Monitor / Display': '显示', 'IN/OUT': '输入与输出', 'Setting': '设置', 'Others': '其他', 'Playback Mode': '回放模式', 'Process Image': '图像处理', 'Add/Delete Info.': '添加与删除信息', 'Edit Image': '编辑图像', 'Menu style': '菜单样式', 'S9 menu guide line': 'S9菜单操作提示', 'S9 selection colour': 'S9选中颜色', 'Yellow (S9)': '黄色 (S9)', 'Amber': '琥珀色', 'Pending': '待保存', 'Edit My Menu': '编辑我的菜单', 'Page 1': '第1页', 'Page 2': '第2页', 'Page 3': '第3页', 'Add': '增加', 'Sorting': '排序', 'Delete': '删除', 'Display from My Menu': '从我的菜单显示', 'Film Simulation': '胶片模拟', 'Real Time LUT': '实时 LUT', 'Exposure & Focus': '曝光与对焦', 'My Menu is empty': '我的菜单为空', 'Registered in My Menu': '已加入我的菜单', 'Already registered': '已添加', 'Delete Item': '删除项目', 'Delete All': '全部删除', 'Video': '视频', 'No menu registered': '未登记菜单', 'No items': '没有项目', 'This item cannot be registered': '无法登记此项', 'My Menu is full (23 items)': '我的菜单已满（23项）', 'Order changed': '已更改顺序', 'Nothing to sort': '没有可排序的项目', 'Delete this menu item?': '删除此菜单项？', 'Delete all My Menu items?': '删除全部收藏？', 'Add to My Menu': '增加到我的菜单', 'Select item': '选择项目', 'Drop here': '移至此处', 'Not available while recording': '录制期间不可用', 'This item cannot be set in the current mode': '当前模式下无法设置', 'This function is not available': '此功能不可用', 'Not available yet': '暂不可用', 'Help': '帮助', 'Register': '登记', 'Enter': '进入', 'Set': '设置', 'Yes': '是', 'No': '否', 'Off': '关', 'ON': '开', 'OFF': '关', 'Tools': '工具', 'Overlays': '叠加显示', 'Interface': '界面', 'Strength': '强度', 'Film variant': '胶片版本', 'Film WB': '胶片白平衡', 'WB warmth': '白平衡暖度', 'WB tint': '白平衡色调', 'Tone tuner': '色调微调', 'Colour mixer': '色彩混合器', 'Grain (photos)': '颗粒（照片）', 'Frame guide': '画幅辅助线', 'Outside the frame': '画幅外遮罩', 'Safe area': '安全区域', 'NOVA settings': 'NOVA 设置', 'Reset NOVA settings': '重设 NOVA 设置', 'NOVA version': 'NOVA 版本', 'Camera model': '相机型号', 'Firmware': '固件版本', 'Shutter count': '快门次数', 'Power count': '开机次数', 'Port by': '移植作者', 'Based on NOVA by': '原版作者', 'Remove 10m / 29:59 limit': '解除录制时长限制', 'FHD bitrate boost': 'FHD 码率提升', '4K bitrate (experimental)': '4K 码率（实验）', 'Open gate': 'OpenGate', 'Synchro Scan (0.1Hz)': '同步扫描（0.1Hz）', 'Frequency': '频率', 'Accent colour': '强调色', 'Open NOVA with': '打开 NOVA 的方式', 'Status chip in live view': '取景状态提示', 'Start-up indicator': '启动提示', 'Touch control': '触摸控制', 'Film default': '胶片默认', 'Film stocks and looks on a shelf:\\nload one, then fine-tune it': '从胶片架选择胶片，\\n然后微调。', "Apply a 3D LUT in the camera's\\nown colour stage": '应用实时 LUT。', '4:3 OpenGate': '4:3 OpenGate'})
+    TRANSLATIONS.update({'SB_FAV': '收藏', 'SB_COL': '负片', 'SB_SLD': '反转片', 'SB_BW': '黑白', 'SB_CIN': '电影', 'SB_LMX': 'LUMIX', 'SB_CRT': '创意', 'SB_CRD': '自定', 'Favourite': '收藏', 'Added to favourites': '已加入收藏', 'Removed from favourites': '已取消收藏', 'No favourites yet': '暂无收藏胶片（在胶片架按 Fn1 收藏）', 'Load short': '载入', 'Image Quality': '图像质量', 'Focus': '聚焦', 'Flash': '闪光', 'Others (Photo)': '其他（照片）', 'Image Format': '影像格式', 'Audio': '音频', 'Others (Video)': '其他（视频）', 'Focus/Shutter': '对焦/释放快门', 'Operation': '操作', 'Monitor / Display (Photo)': '显示（照片）', 'Monitor / Display (Video)': '显示（视频）', 'Lens / Others': '镜头/其他', 'Card/File': '存储卡与文件', 'Monitor / Display': '显示', 'IN/OUT': '输入与输出', 'Setting': '设置', 'Others': '其他', 'Playback Mode': '回放模式', 'Process Image': '图像处理', 'Add/Delete Info.': '添加与删除信息', 'Edit Image': '编辑图像', 'Menu style': '菜单样式', 'S9 menu guide line': 'S9菜单操作提示', 'S9 selection colour': 'S9选中颜色', 'Yellow (S9)': '黄色 (S9)', 'Amber': '琥珀色', 'Pending': '待保存', 'Edit My Menu': '编辑我的菜单', 'Page 1': '第1页', 'Page 2': '第2页', 'Page 3': '第3页', 'Add': '增加', 'Sorting': '排序', 'Delete': '删除', 'Display from My Menu': '从我的菜单显示', 'Film Simulation': '胶片模拟', 'Real Time LUT': '实时 LUT', 'Exposure & Focus': '曝光与对焦', 'My Menu is empty': '我的菜单为空', 'Registered in My Menu': '已加入我的菜单', 'Already registered': '已添加', 'Delete Item': '删除项目', 'Delete All': '全部删除', 'Video': '视频', 'No menu registered': '未登记菜单', 'No items': '没有项目', 'This item cannot be registered': '无法登记此项', 'My Menu is full (23 items)': '我的菜单已满（23项）', 'Order changed': '已更改顺序', 'Nothing to sort': '没有可排序的项目', 'Delete this menu item?': '删除此菜单项？', 'Delete all My Menu items?': '删除全部收藏？', 'Add to My Menu': '增加到我的菜单', 'Select item': '选择项目', 'Drop here': '移至此处', 'Not available while recording': '录制期间不可用', 'This item cannot be set in the current mode': '当前模式下无法设置', 'This function is not available': '此功能不可用', 'Not available yet': '暂不可用', 'Help': '帮助', 'Register': '登记', 'Enter': '进入', 'Set': '设置', 'Yes': '是', 'No': '否', 'Off': '关', 'ON': '开', 'OFF': '关', 'Tools': '工具', 'Overlays': '叠加显示', 'Interface': '界面', 'Strength': '强度', 'Film variant': '胶片版本', 'Film WB': '胶片白平衡', 'WB warmth': '白平衡暖度', 'WB tint': '白平衡色调', 'Tone tuner': '色调微调', 'Colour mixer': '色彩混合器', 'Grain (photos)': '颗粒（照片）', 'Frame guide': '画幅辅助线', 'Outside the frame': '画幅外遮罩', 'Safe area': '安全区域', 'NOVA settings': 'NOVA 设置', 'Reset NOVA settings': '重设 NOVA 设置', 'NOVA version': 'NOVA 版本', 'Camera model': '相机型号', 'Firmware': '固件版本', 'Shutter count': '快门次数', 'Power count': '开机次数', 'Port by': '移植作者', 'Based on NOVA by': '原版作者', 'Remove 10m / 29:59 limit': '解除录制时长限制', 'FHD bitrate boost': 'FHD 码率提升', '4K bitrate (experimental)': '4K 码率（实验）', 'Open gate': 'OpenGate', 'Synchro Scan (0.1Hz)': '同步扫描（0.1Hz）', 'Frequency': '频率', 'Accent colour': '强调色', 'Open NOVA with': '打开 NOVA 的方式', 'Status chip in live view': '取景状态提示', 'Start-up indicator': '启动提示', 'Touch control': '触摸控制', 'Film default': '胶片默认', 'Film stocks and looks on a shelf:\\nload one, then fine-tune it': '从胶片架选择胶片，\\n然后微调。', "Apply a 3D LUT in the camera's\\nown colour stage": '应用实时 LUT。', '4:3 OpenGate': '4:3 OpenGate'})
     sm_chars = set("简体中文")
     md_chars = set("简体中文")
     for en, zh in TRANSLATIONS.items():
@@ -552,8 +559,8 @@ def main():
 
     # 2 compact crisp tiers (after 4:3 scale to 960x640 -> ~19px and ~24px!):
     packs = [
-        ("sm", font_sm, 14, 18, 14, sm_cps),
-        ("md", font_md, 18, 25, 20, md_cps),
+        ("sm", font_sm, 14, 18, 14, sm_cps, 450),
+        ("md", font_md, 18, 25, 20, md_cps, 650),
     ]
 
     # Build sorted FNV-1a table + string pool
@@ -588,8 +595,8 @@ def main():
             f.write("    " + ",".join(f"0x{b:02x}" for b in chunk) + ",\n")
         f.write("};\n\n")
 
-        for name, fpath, px, lh, bl, cps_in in packs:
-            cps, glyphs, blob = render_pack(fpath, px, lh, bl, cps_in)
+        for name, fpath, px, lh, bl, cps_in, weight in packs:
+            cps, glyphs, blob = render_pack(fpath, px, lh, bl, cps_in, weight)
             pieces = [glyph_stream(blob, off, w*h) for off, _, _, w, h, _ in glyphs]
             original_size = len(blob)
 

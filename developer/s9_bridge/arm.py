@@ -3,8 +3,8 @@ import subprocess as sp,os,sys,re,json
 here=Path(__file__).resolve().parent
 os.chdir(here)
 d=here/'arm';d.mkdir(exist_ok=True)
-app=here.parent/'trial083/developer';sim=app/'simulator';up=here.parents[2]/'nova-main/developer/src';pc=here/'sim'
-tool='D:/unirtos-toolchain/gcc-arm-none-eabi-10.2.1/bin/arm-none-eabi-'
+app=here.parent;sim=app/'simulator';up=Path(os.environ.get('NOVA_UPSTREAM', str(here.parents[2]/'nova-v100-src/developer/src')));pc=here/'sim'
+tool=os.environ.get('ARM_TOOL_PREFIX', 'arm-none-eabi-')
 cc=tool+'gcc.exe'
 def read(p):return p.read_text(encoding='utf8')
 def save(p,s):p.write_text(s,encoding='utf8');return p
@@ -30,11 +30,11 @@ def make(name):
   srcs[14]=emit('plat_g100d.c',port(read(srcs[14])))
   srcs[12]=pc/'pages_g100d.c'
   a=read(pc/'adapter.c').split('void gd_next_mode')[0]
-  a=re.sub(r'int nm_language.*','',a).replace('#include <stdio.h>','static int copystr(char*b,int n,const char*f,const char*s){int i=0;while(i+1<n&&s[i]){b[i]=s[i];i++;}if(n)b[i]=0;return i;}').replace('snprintf(','copystr(')
+  a=re.sub(r'int nm_language.*','',a).replace('#include <stdio.h>','static int copystr(char*b,int n,const char*f,const char*s){int i=0;while(i+1<n&&s[i]){b[i]=s[i];i++;}if(n)b[i]=0;return i;}').replace('#include <string.h>','').replace('snprintf(','copystr(')
   a=a.replace('static int lvf;', 'static volatile int lvf;').replace('broken,mode=1;','broken;static volatile int mode=1;')
   s=read(pc/'s9_g100d.c').split('/* build 3 test hooks')[0]
   s=s.replace('int s9_enabled, s9_guide = 1','int s9_enabled=1, s9_guide = 0')
-  assets=read(sim/'out/assets.c')
+  assets=read(pc/'out/assets.c')
   if lean:
    gfx=read(up/'gfx.c').replace('static int text16(','extern int s9_is_open(void);\n'+read(here/'measure_text.inc')+'\nstatic int text16(')
    gfx=gfx.replace('    int pen = x * 16, prev = -1, any','    if(f->n>64 && s9_is_open())return arm_txt(x,ytop+f->height/10,s,c,f->height*4/5,256,draw);\n    int pen = x * 16, prev = -1, any')
@@ -56,7 +56,7 @@ def make(name):
  objs=[]
  for p in srcs:
   o=out/(p.stem+'.o');objs.append(str(o))
-  if p.parent==out or not o.exists() or o.stat().st_mtime<p.stat().st_mtime or p.parent==pc or p==sim/'menu_g100d_port.c':run([*flags,'-c',str(p),'-o',str(o)])
+  if p.parent==out or not o.exists() or o.stat().st_mtime<p.stat().st_mtime or p.parent==pc or p==sim/'menu_g100d_port.c':run([*flags,*(['-O2'] if p.stem=='gfx' else []),'-c',str(p),'-o',str(o)])
  ld=read(app/'src/g100d_v9.ld')
  if lean:ld=ld.replace('*cube.o(', '*s9.o(.bss.rows .bss.nv .bss.nvpg .bss.subs .bss.lab .bss.val)\n        *cube.o(')
  if slots:
@@ -86,5 +86,7 @@ def make(name):
   assert tag=='layout' and sy['__cache_start']>=sy['__img_end'] and sy['__cache_end']<=sy['__bss_start']
   report['scratch']=sy['__cache_end']-sy['__cache_start']
   report['image_free_after_scratch']=sy['__bss_start']-sy['__cache_end']
+ if tag=='layout':
+  sp.check_call([tool+'objcopy.exe','-O','binary',str(out/(tag+'.elf')),str(out/'G100DLDR.BIN')])
  print(report,flush=True);emit('result.json',json.dumps(report))
 for name in sys.argv[1:]:make(name)

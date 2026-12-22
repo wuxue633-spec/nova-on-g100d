@@ -51,7 +51,16 @@ static void rec_blend(const u8 *a, const u8 *b, int pct, u8 *out)      /* out = 
 }
 /* looks from the card: a:\LOOK01.GXL .. LOOK12.GXL made with tools/mklook.py ('GXL1', name[16], record[42], s16 saturation %) */
 int n_user_looks; static look user_looks[MAX_USER_LOOKS]; static char user_names[MAX_USER_LOOKS][17]; static short user_sat[MAX_USER_LOOKS];
-const look *look_get(int i) { if (i <= 0) return &looks[82]; return i <= n_looks ? &looks[i - 1] : &user_looks[i - 1 - n_looks]; }
+static const look look_none = {
+    "Camera style", "No film: the camera's own Photo Style",
+    {102,119,119,119,119,119,119,136,136,136,153,153,186,204,10,13,33,30,26,23,20,19,17,15,14,13,12,12,22,20,18,14,13,11,19,16,14,11,17,23,35,26},
+    0, 0, -1, 1, 0, -1, 0, 0, {-1,-1,-1,-1}, ""
+};
+const look *look_get(int i)
+{
+    if (i <= 0 || i > n_looks + n_user_looks) return &look_none;
+    return i <= n_looks ? &looks[i - 1] : &user_looks[i - 1 - n_looks];
+}
 int look_count(void) { return n_looks + n_user_looks; }
 static void user_looks_scan(void)
 {
@@ -130,6 +139,38 @@ static void fam_mixer(u32 base, void *ctx)
         } }
 }
 static int film_load(int lk, int var);
+static int look_pend, look_pend_kind;
+static u32 look_pend_t0, look_last_flush, look_cost;
+void feat_look_defer(int kind)
+{
+    look_pend = 1;
+    if (kind > look_pend_kind) look_pend_kind = kind;
+    look_pend_t0 = p_ticks();
+}
+void feat_look_flush(void)
+{
+    if (!look_pend) return;
+    look_pend = 0;
+    look_pend_kind = 0;
+    u32 t0 = p_ticks();
+    feat_apply_look();
+    u32 t1 = p_ticks();
+    look_last_flush = t1;
+    look_cost = t1 - t0;
+}
+void feat_look_tick(u32 now)
+{
+    if (!look_pend) return;
+    u32 delay = look_cost > 8u ? (look_cost * 3u) : 16u;
+    if (delay > 90u) delay = 90u;
+    if (now - look_pend_t0 >= delay && now - look_last_flush >= 16u) {
+        feat_look_flush();
+    }
+}
+static u32 fav_bits[4];
+int feat_fav(int f) { return (f > 0 && f < 128) ? (int)((fav_bits[f >> 5] >> (f & 31)) & 1u) : 0; }
+void feat_fav_toggle(int f) { if (f > 0 && f < 128) fav_bits[f >> 5] ^= (1u << (f & 31)); }
+int feat_fav_count(void) { int n = 0; for (int i = 0; i < 4; i++) { u32 x = fav_bits[i]; while (x) { x &= x - 1u; n++; } } return n; }
 void feat_apply_look(void)
 {
     pstyle_restore_all_rows(); pstyle_restore_all_families();           /* always start from the factory data */
@@ -625,6 +666,36 @@ static void luts_scan(void)                       /* names and groups of every L
 }
 /* b21 (D.24): only the card part (.GX3 files and \LUTS\*.cube) again: cheap (16 opens + one directory listing); run at
  * start, when the card comes back and when NOVA's menu opens. Keeps the selected card LUT only if its name is unchanged. */
+static void luts_apply_names_txt(void)
+{
+    char *b = nova_scratch;
+    int n = p_file_read("a:\\LUTS\\NAMES.TXT", b, NOVA_SCRATCH - 1);
+    if (n <= 0) return;
+    b[n] = 0;
+    for (char *p = b; *p; ) {
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+        if (!*p) break;
+        char *ln = p;
+        while (*p && *p != '\r' && *p != '\n') p++;
+        if (*p) *p++ = 0;
+        if (ln[0] == '#' || ln[0] == ';') continue;
+        char *eq = ln;
+        while (*eq && *eq != '=') eq++;
+        if (!*eq || eq == ln || !eq[1]) continue;
+        *eq = 0;
+        const char *key = ln, *val = eq + 1;
+        for (int i = first_cube; i < n_luts; i++) {
+            const char *a = key, *q = lut_name[i];
+            while (*a && *q && ((*a | 32) == (*q | 32))) { a++; q++; }
+            if (!*a && !*q) {
+                int k = 0;
+                while (val[k] && k < 19) { lut_name[i][k] = val[k]; k++; }
+                lut_name[i][k] = 0;
+                break;
+            }
+        }
+    }
+}
 static void luts_scan_card(void)
 {
     n_luts = n_pack_luts + N_VLOG_LUTS; if (n_luts > MAXLUT) n_luts = MAXLUT;
@@ -643,6 +714,7 @@ static void luts_scan_card(void)
     first_cube = n_luts; n_cubes = cube_list(cube_names, MAXCUBE, cube_work, wl); if (n_cubes < 0) n_cubes = 0;
     if (n_cubes > MAXLUT - n_luts) n_cubes = MAXLUT - n_luts;
     for (int i = 0; i < n_cubes && n_luts < MAXLUT; i++) { cube_display_name(lut_name[n_luts], cube_names[i]); lut_group[n_luts] = LUT_GROUP_CARD; n_luts++; }
+    luts_apply_names_txt();
 }
 static void luts_rescan_card(void)                /* keeps a selected card LUT only if the same name is still there */
 {
@@ -1163,6 +1235,12 @@ static int cfg_serialize(char *buf)
 #undef X
     if (cfg.lut > 0 && cfg.lut <= n_luts) { p = s_cat(p, "lutname="); p = s_cat(p, lut_name[cfg.lut - 1]); *p++ = '\n'; *p = 0; }   /* the LUT list depends on the card: found again by name */
     for (int i = 0; i < n_base && p < buf + NOVA_SCRATCH - 600; i++) { p = s_cat(p, "lutbase."); p = s_cat(p, base_name[i]); *p++ = '='; *p++ = (char)('0' + base_val[i]); *p++ = '\n'; *p = 0; }   /* card LUT bases */
+    if (fav_bits[0] || fav_bits[1] || fav_bits[2] || fav_bits[3]) {
+        static const char HEX[] = "0123456789ABCDEF";
+        p = s_cat(p, "fav=");
+        for (int i = 0; i < 4; i++) for (int b = 28; b >= 0; b -= 4) *p++ = HEX[(fav_bits[i] >> b) & 0xFu];
+        *p++ = '\n'; *p = 0;
+    }
     p = s9_cfg_save(p);                                                  /* S9: options + My Menu (< 256 bytes) */
     {
         static const char HEX[] = "0123456789ABCDEF";
@@ -1218,12 +1296,12 @@ void g100d_cfg_begin(void)
 }
 void feat_autosave_tick(u32 now, int open)
 {
-    if (!as_init || !nova_running() || now - as_check_t < 500) return;
+    if (!as_init || !nova_running() || now - as_check_t < 200) return;
     as_check_t = now;
     u32 h = fnv(nova_scratch, cfg_serialize(nova_scratch));
     if (h != as_seen) { as_seen = h; as_change_t = now; as_failed = 0; }
     if (h == as_written && !as_force) { as_failed = 0; return; }
-    if (open || (!as_force && now - as_change_t < 2000)) return;
+    if (open || (!as_force && now - as_change_t < 400)) return;
     if (as_failed && now - as_retry < 15000) return;
     if (!cfg_write_safe_now(open)) { cfg_stats[3]++; return; }
     as_retry = now;
@@ -1279,6 +1357,17 @@ static void cfg_parse(char *buf)
             EXTRA_ITEMS(X)
 #undef X
             if (keyeq(l, "lutname", kl)) { int k = 0; for (const char *r = e + 1; *r && *r != '\n' && *r != '\r' && k < 19; r++) lutname[k++] = *r; lutname[k] = 0; }
+            if (keyeq(l, "fav", kl)) {
+                const char *r = e + 1;
+                for (int i = 0; i < 4; i++) {
+                    u32 w = 0;
+                    for (int b = 0; b < 8 && *r && *r != '\n' && *r != '\r'; b++, r++) {
+                        char ch = *r; u32 d = (ch >= '0' && ch <= '9') ? (u32)(ch - '0') : (ch >= 'A' && ch <= 'F') ? (u32)(ch - 'A' + 10) : (ch >= 'a' && ch <= 'f') ? (u32)(ch - 'a' + 10) : 0u;
+                        w = (w << 4) | d;
+                    }
+                    fav_bits[i] = w;
+                }
+            }
             if (kl > 8 && kl < 8 + CUBE_NAME_LEN && l[0] == 'l' && l[1] == 'u' && l[2] == 't' && l[3] == 'b' && l[4] == 'a' && l[5] == 's' && l[6] == 'e' && l[7] == '.') {
                 char nm[CUBE_NAME_LEN]; int k = 0; for (const char *r = l + 8; r < e; r++) nm[k++] = *r; nm[k] = 0; base_store(nm, v); }
         }

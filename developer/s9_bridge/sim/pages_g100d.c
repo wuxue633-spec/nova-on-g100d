@@ -18,7 +18,8 @@ extern int  g100d_set_sscan(int on, u32 hz_x100);
 extern int  g100d_set_opengate(int mode);
 extern int  g100d_set_alli(int on);
 
-static void look_changed(item *it) { (void)it; feat_apply_look(); }
+extern void feat_look_defer(int kind);
+static void look_changed(item *it) { (void)it; feat_look_defer(0); }
 void pages_lang_names(void);
 static void theme_changed(item *it);
 static int og_applied;
@@ -302,7 +303,7 @@ static item it_mix[] = {
 };
 static const page pg_mix = {"Colour mixer", IC_PALETTE, it_mix, N(it_mix), mixer_panel, 0};
 
-static void engine_changed(item *it) { (void)it; feat_apply_look(); }
+static void engine_changed(item *it) { (void)it; feat_look_defer(0); }
 static void variant_changed(item *it) { (void)it; int n = feat_film_nvar(cfg.look); if (cfg.film_var > n) cfg.film_var = n; feat_apply_look(); menu_toast(feat_status(), 1400); }
 static const char *inf_variant(item *it)
 {

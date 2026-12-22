@@ -44,9 +44,9 @@
       "id": "app",
       "relative_path": "dist/firmware-v0.91/G100DLDR.BIN",
       "target_name": "G100DLDR.BIN",
-      "version": "V0.91 Preview",
-      "size": 395464,
-      "sha256": "ff72de9ae03b066276151d62fff8b1a10ca1c98168365b2d9b426b270a7c2ef4",
+      "version": "V0.91-s9-fluid-ui",
+      "size": 399800,
+      "sha256": "c63659e22eabc4874ec2a3d33db11df741a1330ea02f99d8f336b8243ffc3f0e",
       "required_for_boot": true
     },
     {
