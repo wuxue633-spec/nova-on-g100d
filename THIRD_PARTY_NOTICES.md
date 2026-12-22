@@ -29,7 +29,7 @@ brand or camera manufacturer.
 - **Look recipes** — **caduceus-ep7**, <https://cakelesscoder.github.io/caduceus-ep7/>, Apache-2.0; and
   **MFilm / mfilm-canon-film-simulation**, <https://github.com/HNGSeries/mfilm-canon-film-simulation> (see that
   repository for its licence/notices).
-- The optional `dist/firmware-v0.91/NOVALUTS.BIN` contains 326 LUT records derived from the upstream NOVA resource
+- The optional `dist/firmware-v0.908-fluid-ui/NOVALUTS.BIN` contains 326 LUT records derived from the upstream NOVA resource
   pack; the core application also embeds built-in colour data and two V-Log entries. Preserve the original notices when
   redistributing these binary assets.
 - **Film and brand names** only identify the approximate look or stock a recipe evokes. NOVA is not affiliated with,
@@ -101,7 +101,7 @@ the maintainer at <sodaxunuo@gmail.com>.
 - **Film-Luts** — Yahia，2024，<https://github.com/YahiaAngelo/Film-Luts>，MIT。这些色彩表源自 Pat David 的胶片 HaldCLUT 合集，该合集随 **G'MIC / RawTherapee** 分发，按 **CC BY-SA** 许可证授权。对该合集及 HaldCLUT 谱系的署名均予保留。
 - **Kodak Gold 200、UltraMax 400、CineStill 800T / 50D 观感** — **t3mujinpack**，MIT，© 2017 João Almeida，<https://github.com/t3mujinpack/t3mujinpack>。许可证与来源说明在上游 `developer/gen/films_src/t3mujinpack/` 中随数据一并提供；副本也收录于此，位于 [`developer/licenses/t3mujinpack/`](developer/licenses/t3mujinpack/)。
 - **观感配方** — **caduceus-ep7**，<https://cakelesscoder.github.io/caduceus-ep7/>，Apache-2.0；以及 **MFilm / mfilm-canon-film-simulation**，<https://github.com/HNGSeries/mfilm-canon-film-simulation>（其许可证/声明见该仓库）。
-- 可选的 `dist/firmware-v0.91/NOVALUTS.BIN` 包含 326 条源自上游 NOVA 资源包的 LUT 记录；核心应用程序还内嵌了内置色彩数据和两个 V-Log 条目。再分发这些二进制资产时，请保留原始声明。
+- 可选的 `dist/firmware-v0.908-fluid-ui/NOVALUTS.BIN` 包含 326 条源自上游 NOVA 资源包的 LUT 记录；核心应用程序还内嵌了内置色彩数据和两个 V-Log 条目。再分发这些二进制资产时，请保留原始声明。
 - **胶片与品牌名称**仅用于标识配方所唤起的大致观感或胶片类型。NOVA 与 Kodak、Fujifilm、CineStill 或任何其他商标权人均无关联，未受其赞助，也未获其背书。品牌名称仍归其各自所有者所有。
 
 ## 字体与字形
