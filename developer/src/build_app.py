@@ -77,7 +77,8 @@ def build_arm():
     for src in c_srcs:
         base = os.path.splitext(os.path.basename(src))[0]
         obj = os.path.join(OUT_DIR, f"{base}.o")
-        run([ARM_GCC] + cflags + ["-c", src, "-o", obj])
+        extra = ["-O2"] if base in ("gfx",) else []
+        run([ARM_GCC] + cflags + extra + ["-c", src, "-o", obj])
         objs.append(obj)
 
     elf = os.path.join(OUT_DIR, "g100dldr_v9.elf")
@@ -121,9 +122,9 @@ def build_arm():
     sizes = run([ARM_NM, "-S", elf])
     def symbol_size(name):
         return int(re.search(r"^[\da-f]+ ([\da-f]+) . " + name + "$", sizes, re.M)[1], 16)
-    if symbol_size("g_lease_pool") < 4 * symbol_size("slot0"):
-        sys.exit("Not enough room for four leased film canisters")
-    print("  g_state and canister pool [OK]")
+    if symbol_size("g_band_buf") < 720 * 45 * 4:
+        sys.exit("Not enough room in g_band_buf for 45-row bands")
+    print("  g_state and 45-row band pool [OK]")
     if bss_end > 0x053F0000 or far_end > 0x05380000:
         print("ERROR: Memory budget exceeded!")
         sys.exit(3)

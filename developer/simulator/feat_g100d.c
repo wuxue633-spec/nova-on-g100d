@@ -51,7 +51,16 @@ static void rec_blend(const u8 *a, const u8 *b, int pct, u8 *out)      /* out = 
 }
 /* looks from the card: a:\LOOK01.GXL .. LOOK12.GXL made with tools/mklook.py ('GXL1', name[16], record[42], s16 saturation %) */
 int n_user_looks; static look user_looks[MAX_USER_LOOKS]; static char user_names[MAX_USER_LOOKS][17]; static short user_sat[MAX_USER_LOOKS];
-const look *look_get(int i) { if (i <= 0) return &looks[82]; return i <= n_looks ? &looks[i - 1] : &user_looks[i - 1 - n_looks]; }
+static const look look_none = {
+    "Camera style", "No film: the camera's own Photo Style",
+    {102,119,119,119,119,119,119,136,136,136,153,153,186,204,10,13,33,30,26,23,20,19,17,15,14,13,12,12,22,20,18,14,13,11,19,16,14,11,17,23,35,26},
+    0, 0, -1, 1, 0, -1, 0, 0, {-1,-1,-1,-1}, ""
+};
+const look *look_get(int i)
+{
+    if (i <= 0 || i > n_looks + n_user_looks) return &look_none;
+    return i <= n_looks ? &looks[i - 1] : &user_looks[i - 1 - n_looks];
+}
 int look_count(void) { return n_looks + n_user_looks; }
 static void user_looks_scan(void)
 {
@@ -130,15 +139,45 @@ static void fam_mixer(u32 base, void *ctx)
         } }
 }
 static int film_load(int lk, int var);
+static int look_pend, look_pend_kind;
+static u32 look_pend_t0, look_last_flush, look_cost;
+void feat_look_defer(int kind)
+{
+    look_pend = 1;
+    if (kind > look_pend_kind) look_pend_kind = kind;
+    look_pend_t0 = p_ticks();
+}
+void feat_look_flush(void)
+{
+    if (!look_pend) return;
+    look_pend = 0;
+    look_pend_kind = 0;
+    u32 t0 = p_ticks();
+    feat_apply_look();
+    u32 t1 = p_ticks();
+    look_last_flush = t1;
+    look_cost = t1 - t0;
+}
+void feat_look_tick(u32 now)
+{
+    if (!look_pend) return;
+    u32 settle = look_cost < 40u ? 60u : (look_cost < 100u ? 140u : 240u);
+    u32 gap = look_pend_kind ? (look_cost * 3u + 100u) : (look_cost + 140u);
+    if (look_pend_kind) { if (gap < 180u) gap = 180u; if (gap > 500u) gap = 500u; }
+    else if (gap > 300u) gap = 300u;
+    if ((u32)(now - look_pend_t0) >= settle || (u32)(now - look_last_flush) >= gap) {
+        feat_look_flush();
+    }
+}
 void feat_apply_look(void)
 {
+    look_pend = 0; look_pend_kind = 0;
     pstyle_restore_all_rows(); pstyle_restore_all_families();           /* always start from the factory data */
     look_on = 0;
     int have_look = cfg.look > 0 && cfg.look <= look_count(), vb = lut_vbase();
     if (vb) have_look = 0;
     const look *LK = have_look ? look_get(cfg.look) : 0;
     int lutfilm = LK && cfg.look <= n_looks && LK->lut >= 0;               /* build 2: base + LUT film */
-#ifndef __arm__
     const u8 *lrec = vb ? vlog_rec : have_look ? LK->rec : 0;
     int lstr = vb || lutfilm ? 100 : cfg.look_strength;                     /* a V-Log-base LUT brings its own curve; a LUT film's base is exact, Strength goes to its LUT */
     if (lrec || tone_active()) {                                    /* tone: look blended over each row's own curve, then the tuner */
@@ -159,9 +198,6 @@ void feat_apply_look(void)
     if (have_look) { if (cfg.look_colour || lutfilm) family_edit_all(5, fam_from_look, (void *)LK); look_on = 1; }
     if (cfg.look_sat && !cfg.live) family_edit_all(5, fam_sat, 0);
     if (mixer_active()) family_edit_all(5, fam_mixer, 0);
-#else
-    if (have_look) look_on = 1;
-#endif
     int film_missing = 0;
     if (lutfilm) { if (cfg.film_var < 0 || cfg.film_var > LK->nvar) cfg.film_var = 0; film_missing = !film_load(cfg.look, cfg.film_var); }
     companion_lut();
@@ -550,11 +586,7 @@ void feat_note(const char *m, u32 ms);
 /* ---------- live image engine: edits applied to every register image right before the hardware gets it ----------
  * The hook runs in the firmware's two image-processing tasks, possibly at the same time on two cores, once per job.
  * It only reads a "plan": an immutable block published through one pointer. A new plan is built in the other block. */
-#ifdef __arm__
-typedef struct { u32 serial; u8 lut_on, lut_flags, tone_on, sat_on, texture, wb_on; int sat; short wb_r, wb_g, wb_b; } plan;
-#else
 typedef struct { u32 serial; u8 lut_on, lut_flags, tone_on, sat_on, texture, wb_on; int sat; short wb_r, wb_g, wb_b; u8 rec[42]; u16 packed[LUT3D_PACKED_U16] __attribute__((aligned(4))); } plan;   /* packed is copied with word loads: keep it 4-byte aligned */
-#endif
 static plan plans[2]; static plan *volatile cur_plan; static int plan_idx; static u32 lut_serial = 0x4e560000u;
 int film_wb_on = 1, wb_shift_ab = 0, wb_shift_gm = 0;   /* per-film characteristic WB shift + manual A/B & G/M shift */
 /* Per-film WB shift (ab: +amber/-blue, gm: +green/-magenta; 1 unit = +2% R/-2% B or +1% G/-1% R&B, pre-LUT linear WB).
@@ -593,7 +625,6 @@ static u8 lut_tab[2187] FAR; static int lut_loaded = -1;            /* FAR: outs
 static char cube_names[MAXCUBE][CUBE_NAME_LEN]; static int n_cubes, first_cube;   /* standard .cube files in a:\\LUTS (8.3 names) */
 static int n_pack_luts; static u8 user_lut_no[16];         /* LUTs after the pack: the built-in V-Log tables, then a:\\LUTnn.GX3 (tools/cube2gx3.py) */
 static int first_gx3;                                       /* index of the first .GX3 file (= n_pack_luts + N_VLOG_LUTS) */
-#ifndef __arm__
 void feat_ip_edit(u8 *image, u32 type)
 {
     const plan *p = cur_plan; (void)type;
@@ -604,7 +635,6 @@ void feat_ip_edit(u8 *image, u32 type)
     if (p->lut_on) { lut3d_apply_packed(image, p->packed, p->serial); if (p->lut_flags != 5) lut3d_set_flags(image, p->lut_flags); }
     if (p->texture) mg_grain_edit(image, type, p->texture);             /* "Texture": sensor noise revealed (NR down, detail up) */
 }
-#endif
 #define LUT_REC 2212
 /* Scan and fallback reads run serially on the NOVA task. */
 static u8 pack_record[LUT_REC] FAR;
@@ -625,6 +655,74 @@ static void luts_scan(void)                       /* names and groups of every L
 }
 /* b21 (D.24): only the card part (.GX3 files and \LUTS\*.cube) again: cheap (16 opens + one directory listing); run at
  * start, when the card comes back and when NOVA's menu opens. Keeps the selected card LUT only if its name is unchanged. */
+static u32 fav_bits[4];
+int feat_fav(int f) { return f >= 1 && f <= 128 && ((fav_bits[(f - 1) >> 5] >> ((f - 1) & 31)) & 1u); }
+void feat_fav_toggle(int f) { if (f >= 1 && f <= 128) fav_bits[(f - 1) >> 5] ^= 1u << ((f - 1) & 31); }
+int feat_fav_count(void) { int n = 0; for (int i = 1; i <= look_count() && i <= 128; i++) if (feat_fav(i)) n++; return n; }
+
+static int ci_eq_key(const char *key, int kl, const char *name)
+{
+    int i = 0;
+    for (; i < kl && name[i]; i++) {
+        char a = key[i], b = name[i];
+        if (a >= 'a' && a <= 'z') a = (char)(a - 32);
+        if (b >= 'a' && b <= 'z') b = (char)(b - 32);
+        if (a != b) return 0;
+    }
+    if (i != kl) return 0;
+    if (!name[i]) return 1;
+    /* Also allow matching "TEALORNG" against "TEALORNG.CUB" */
+    return name[i] == '.' && (name[i + 1] == 'C' || name[i + 1] == 'c');
+}
+
+static void luts_apply_names_txt(void)
+{
+    if (n_luts <= first_gx3) return;
+    if (p_fopen("a:\\LUTS\\NAMES.TXT")) return;
+    int n = p_fsize();
+    if (n > 0) {
+        if (n >= NOVA_SCRATCH) n = NOVA_SCRATCH - 1;
+        n = p_fread(nova_scratch, (u32)n);
+    }
+    p_fclose();
+    if (n <= 0) return;
+    nova_scratch[n] = 0;
+    for (char *l = nova_scratch; *l;) {
+        char *eol = l;
+        while (*eol && *eol != '\n' && *eol != '\r') eol++;
+        if (*l != '#' && *l != ';' && l < eol) {
+            char *eq = l;
+            while (eq < eol && *eq != '=') eq++;
+            if (eq < eol && eq > l && eq + 1 < eol) {
+                char *ke = eq;
+                while (ke > l && (ke[-1] == ' ' || ke[-1] == '\t')) ke--;
+                char *vs = eq + 1;
+                while (vs < eol && (*vs == ' ' || *vs == '\t')) vs++;
+                char *ve = eol;
+                while (ve > vs && (ve[-1] == ' ' || ve[-1] == '\t')) ve--;
+                int kl = (int)(ke - l), vl = (int)(ve - vs);
+                if (kl > 0 && vl > 0) {
+                    if (vl > 19) vl = 19;
+                    for (int i = first_gx3; i < first_cube; i++) {
+                        if (ci_eq_key(l, kl, lut_name[i])) {
+                            for (int k = 0; k < vl; k++) lut_name[i][k] = vs[k];
+                            lut_name[i][vl] = 0;
+                        }
+                    }
+                    for (int c = 0; c < n_cubes; c++) {
+                        if (ci_eq_key(l, kl, cube_names[c]) || ci_eq_key(l, kl, lut_name[first_cube + c])) {
+                            for (int k = 0; k < vl; k++) lut_name[first_cube + c][k] = vs[k];
+                            lut_name[first_cube + c][vl] = 0;
+                        }
+                    }
+                }
+            }
+        }
+        l = eol;
+        while (*l == '\n' || *l == '\r') l++;
+    }
+}
+
 static void luts_scan_card(void)
 {
     n_luts = n_pack_luts + N_VLOG_LUTS; if (n_luts > MAXLUT) n_luts = MAXLUT;
@@ -643,6 +741,7 @@ static void luts_scan_card(void)
     first_cube = n_luts; n_cubes = cube_list(cube_names, MAXCUBE, cube_work, wl); if (n_cubes < 0) n_cubes = 0;
     if (n_cubes > MAXLUT - n_luts) n_cubes = MAXLUT - n_luts;
     for (int i = 0; i < n_cubes && n_luts < MAXLUT; i++) { cube_display_name(lut_name[n_luts], cube_names[i]); lut_group[n_luts] = LUT_GROUP_CARD; n_luts++; }
+    luts_apply_names_txt();
 }
 static void luts_rescan_card(void)                /* keeps a selected card LUT only if the same name is still there */
 {
@@ -934,23 +1033,12 @@ void feat_apply_engine(void)
     p->texture = (u8)(want_tex ? cfg.texture : 0);
     p->wb_on = (u8)want_wb; p->wb_r = (short)(100 + 2 * ab - gm); p->wb_g = (short)(100 + gm); p->wb_b = (short)(100 - 2 * ab - gm);
     p->sat = 100 + cfg.look_sat;
-#ifndef __arm__
     if (want_tone) { g_tune = tone_active(); rec_blend(rec_standard, have_look ? look_get(cfg.look)->rec : rec_standard, have_look ? cfg.look_strength : 0, p->rec); g_tune = 0; }
-#endif
     if (want_film) {                                                      /* film at its strength, then the user's camera-style LUT at its opacity on top */
         lut9_strength(film_tab, comp_tab, cfg.look_strength);
         if (want_lut) { lut_blend(lut_tab, lut_mix, ui_lut_strength, 0); lut9_compose(comp_tab, lut_mix, comp_tab); }
-#ifndef __arm__
-        lut3d_pack(p->packed, comp_tab);
-#endif
-        p->serial = ++lut_serial;
-    } else if (want_lut) {
-        lut_blend(lut_tab, lut_mix, ui_lut_strength, lut_vbase());
-#ifndef __arm__
-        lut3d_pack(p->packed, lut_mix);
-#endif
-        p->serial = ++lut_serial;
-    }
+        lut3d_pack(p->packed, comp_tab); p->serial = ++lut_serial;
+    } else if (want_lut) { lut_blend(lut_tab, lut_mix, ui_lut_strength, lut_vbase()); lut3d_pack(p->packed, lut_mix); p->serial = ++lut_serial; }
     cur_plan = p;                                                         /* single-word publish */
     if (!p_ip_hook(1)) { cur_plan = 0; set_status("Image-engine hook site not as expected: live features off"); }
 }
@@ -1127,7 +1215,7 @@ void feat_screenshot(void)
     X(cm_s0,-100,100) X(cm_s1,-100,100) X(cm_s2,-100,100) X(cm_s3,-100,100) X(cm_s4,-100,100) X(cm_s5,-100,100) X(cm_s6,-100,100) X(cm_s7,-100,100) \
     X(film_var,0,4) X(grain,0,4) X(grain_type,0,1) X(lmonod,0,1) X(sscan_hz,2400,100000) X(cm_h0,-24,24) X(cm_h1,-24,24) X(cm_h2,-24,24) X(cm_h3,-24,24) X(cm_h4,-24,24) X(cm_h5,-24,24) X(cm_h6,-24,24) X(cm_h7,-24,24) \
     X(lut,0,MAXLUT) X(live,0,1) X(texture,0,3) X(cinelike,0,1) X(alc_off,0,1) X(ecm,0,1) X(cam_accent,0,5) \
-    X(vq,0,3) X(open_gate,0,1) X(c24,0,3) X(sscan,0,1) X(lang,0,1)
+    X(vq,0,2) X(open_gate,0,1) X(c24,0,3) X(sscan,0,1) X(lang,0,1)
 extern int og_uv; void og_uv_changed(void);
 /* settings that are not fields of cfg: {key, variable, min, max, default} */
 #define EXTRA_ITEMS(X) X(touch_ctl, menu_touch_on, 0, 1, 1) X(og_uv, og_uv, 0, 1, 0) X(webcam_hud, ucam_hud_on, 0, 1, 0) \
@@ -1136,6 +1224,7 @@ static config cfg_def;                                    /* the defaults, for o
 void feat_defaults(void)
 {
     grain_session = 0;
+    for (int i = 0; i < 4; i++) fav_bits[i] = 0u;
     p_memset(&cfg, 0, sizeof cfg);
     cfg.look_strength = 100; cfg.look_colour = 1; auto_look = auto_lut = 0; stash_on = 0; cfg.opacity = 100; cfg.guide_color = 0; cfg.guide_dim = 2; cfg.hud = 1; cfg.splash = 1; cfg.sscan_hz = 5000;
     cfg.open_combo = 1; /* Hold DISP. */
@@ -1162,6 +1251,12 @@ static int cfg_serialize(char *buf)
     EXTRA_ITEMS(X)
 #undef X
     if (cfg.lut > 0 && cfg.lut <= n_luts) { p = s_cat(p, "lutname="); p = s_cat(p, lut_name[cfg.lut - 1]); *p++ = '\n'; *p = 0; }   /* the LUT list depends on the card: found again by name */
+    if (fav_bits[0] || fav_bits[1] || fav_bits[2] || fav_bits[3]) {
+        static const char HEX[] = "0123456789ABCDEF";
+        p = s_cat(p, "fav=");
+        for (int w = 0; w < 4; w++) for (int s = 28; s >= 0; s -= 4) *p++ = HEX[(fav_bits[w] >> s) & 0xFu];
+        *p++ = '\n'; *p = 0;
+    }
     for (int i = 0; i < n_base && p < buf + NOVA_SCRATCH - 600; i++) { p = s_cat(p, "lutbase."); p = s_cat(p, base_name[i]); *p++ = '='; *p++ = (char)('0' + base_val[i]); *p++ = '\n'; *p = 0; }   /* card LUT bases */
     p = s9_cfg_save(p);                                                  /* S9: options + My Menu (< 256 bytes) */
     {
@@ -1218,12 +1313,12 @@ void g100d_cfg_begin(void)
 }
 void feat_autosave_tick(u32 now, int open)
 {
-    if (!as_init || !nova_running() || now - as_check_t < 500) return;
+    if (!as_init || !nova_running() || now - as_check_t < 200) return;
     as_check_t = now;
     u32 h = fnv(nova_scratch, cfg_serialize(nova_scratch));
     if (h != as_seen) { as_seen = h; as_change_t = now; as_failed = 0; }
     if (h == as_written && !as_force) { as_failed = 0; return; }
-    if (open || (!as_force && now - as_change_t < 2000)) return;
+    if (open || (!as_force && now - as_change_t < 400)) return;
     if (as_failed && now - as_retry < 15000) return;
     if (!cfg_write_safe_now(open)) { cfg_stats[3]++; return; }
     as_retry = now;
@@ -1279,6 +1374,22 @@ static void cfg_parse(char *buf)
             EXTRA_ITEMS(X)
 #undef X
             if (keyeq(l, "lutname", kl)) { int k = 0; for (const char *r = e + 1; *r && *r != '\n' && *r != '\r' && k < 19; r++) lutname[k++] = *r; lutname[k] = 0; }
+            if (keyeq(l, "fav", kl)) {
+                const char *r = e + 1;
+                for (int w = 0; w < 4; w++) {
+                    u32 acc = 0u; int ok = 1;
+                    for (int d = 0; d < 8; d++) {
+                        char c = r[w * 8 + d]; u32 v;
+                        if (c >= '0' && c <= '9') v = (u32)(c - '0');
+                        else if (c >= 'A' && c <= 'F') v = (u32)(c - 'A' + 10);
+                        else if (c >= 'a' && c <= 'f') v = (u32)(c - 'a' + 10);
+                        else { ok = 0; break; }
+                        acc = (acc << 4) | v;
+                    }
+                    if (!ok) break;
+                    fav_bits[w] = acc;
+                }
+            }
             if (kl > 8 && kl < 8 + CUBE_NAME_LEN && l[0] == 'l' && l[1] == 'u' && l[2] == 't' && l[3] == 'b' && l[4] == 'a' && l[5] == 's' && l[6] == 'e' && l[7] == '.') {
                 char nm[CUBE_NAME_LEN]; int k = 0; for (const char *r = l + 8; r < e; r++) nm[k++] = *r; nm[k] = 0; base_store(nm, v); }
         }
@@ -1321,6 +1432,7 @@ volatile u32 nova_step_max[8], nova_step_open[8];
 void step_max(int id, u32 t0) { (void)id; (void)t0; }
 void feat_tick(u32 now, int open)
 {
+    feat_look_tick(now);
     feat_autosave_tick(now, open);
     if (!open) cube_cache_step();
     { static u32 lt; if (nova_running() && now - lt >= 500) { lt = now; int l0 = i18n_lang(); i18n_tick(); if (i18n_lang() != l0) { extern void pages_lang_names(void); pages_lang_names(); } } }

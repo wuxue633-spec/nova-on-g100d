@@ -1,5 +1,6 @@
 /* i18n_g100d.c - Simplified Chinese / English i18n + built-in 4-bit RLE CJK glyph packs.
  * Plugs seamlessly into original NOVA gfx.c via tr() and i18n_glyph().
+ * Zero runtime SD I/O: instant RAM lookup in .rodata.
  * cfg.lang: 0 = 简体中文 (default), 1 = English.
  */
 #include "i18n.h"

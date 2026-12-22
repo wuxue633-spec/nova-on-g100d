@@ -21,7 +21,7 @@ void pages_init(void);
 
 #define BAND_H 24
 static u32 band[SCR_W * BAND_H];
-static g100d_phase_scratch phase_a, phase_b;
+static u32 tmp_rows[2 * 960];
 static u32 now_ms;
 static char g_lut_path[512];
 static FILE *strm;
@@ -86,7 +86,7 @@ static int g_sim_lut_active = 0;
 
 int  p_ip_hook(int on) {
     (void)on;
-    g_sim_lut_active = lut_bake_final(g_sim_lut, phase_a.lut);
+    g_sim_lut_active = lut_bake_final(g_sim_lut);
     return g_sim_lut_active;
 }
 u32  p_ip_calls(void) { return 100; }
@@ -161,16 +161,10 @@ int  g9cs_restore(const char *p) { (void)p; return -1; }
 static hud_stats sim_hs;
 int  hud_installed(void) { return 1; }
 const hud_stats *hud_get_stats(void) { sim_hs.presents++; return &sim_hs; }
-#include "s9menu.h"
-void gd_step(int);void gd_refresh(void);void gd_next_mode(void);void gd_next_context(void);
-int gd_native(void);void gd_native_draw(void);void gd_native_key(int);void gd_native_touch(int,int,int);
-extern int nm_init(void);
-static u32 logical[720*480];
-void gd_copy(void *dst){memcpy(dst,logical,sizeof logical);}
-
+int  nm_language(void) { return 6; }
 u32  g100d_power_count(void)   { return 342; }
 u32  g100d_shutter_count(void) { return 4821; }
-int g100d_apply_video_bitrates(int fhd_mode, int uhd_mode) { (void)fhd_mode; (void)uhd_mode; return 1; }
+void g100d_apply_video_bitrates(int fhd_mode, int uhd_mode) { (void)fhd_mode; (void)uhd_mode; }
 int  g100d_set_rec_limit_off(int off) { (void)off; return 4; }
 static u32 sim_scan_hz;
 int g100d_tune_sscan(u32 hz) {
@@ -192,8 +186,8 @@ __declspec(dllexport) int v9_init(const char *lut_pack) {
     cfg.lang = 0; /* Default Simplified Chinese */
     i18n_init();
     pages_init();
-    can_lease(1); nm_init(); s9_enabled=1; s9_guide=0;
-    menu_open(); s9_goto(0,0,3,2);
+    can_lease(1);
+    menu_open();
     return 0;
 }
 
@@ -206,17 +200,12 @@ __declspec(dllexport) int v9_is_open(void) {
 }
 
 __declspec(dllexport) void v9_set_lang(int lang) {
-    cfg.lang = 0;
+    cfg.lang = lang ? 1 : 0;
     i18n_tick();
     pages_lang_names();
 }
 
 __declspec(dllexport) void v9_key(int code) {
-    if(gd_native()>=0){gd_native_key(code);return;}
-    if((code==13||code==14||code==16)&&(s9_test_misc(2)||s9_test_misc(5)))return;
-    if(code==13||code==14||code==16){if(code==13)gd_next_mode();else if(code==16)gd_next_context();else sim_recording^=1;gd_refresh();return;}
-    if(code==15){menu_close();s9_enabled=1;menu_open_classic();return;}
-    if(code>=9){gd_step(code);return;}
     if (!menu_is_open()) { menu_open(); return; }
     u32 k = 0;
     if (code == 1) k = K_UP;
@@ -233,7 +222,6 @@ __declspec(dllexport) void v9_key(int code) {
 
 /* x, y in 960x640 window space -> scaled to 720x480 NOVA logical space */
 __declspec(dllexport) void v9_touch(int x960, int y640, int st) {
-    if(gd_native()>=0){gd_native_touch(x960*3/4,y640*3/4,st);return;}
     if (!menu_is_open()) { if (st == 1) menu_open(); return; }
     int x720 = (x960 * 3) / 4;
     int y480 = (y640 * 3) / 4;
@@ -307,27 +295,21 @@ int v9_grain_y(u8 *,u32,u32,int,u32);
 __declspec(dllexport) void v9_render(u32 dt_ms, u8 *out_rgba_960x640) {
     static u8 osd_buf[960 * 640 * 4];
     now_ms += dt_ms;
-    if(s9_native_poll(p_ticks()))menu_open();
     menu_tick(now_ms);
     feat_tick(now_ms + 10000, menu_is_open());
 
     sim_draw_live_bg(out_rgba_960x640);
 
-    if (gd_native()<0&&!menu_is_open()) {
+    if (!menu_is_open()) {
         hud_g100d_draw((u32 *)out_rgba_960x640, 960, 0, band);
-        for(int y=0;y<480;y++)for(int x=0;x<720;x++){
-            u8 *c=out_rgba_960x640+4*(960*(y*4/3)+x*4/3);
-            logical[y*720+x]=RGB(c[0],c[1],c[2]);
-        }
         return;
     }
 
     u32 *dst = (u32 *)osd_buf;
     for (int y0 = 0; y0 < SCR_H; y0 += BAND_H) {
         g_band(band, y0, BAND_H);
-        if(gd_native()>=0)gd_native_draw();else menu_draw();
-        memcpy(logical+720*y0,band,sizeof band);
-        scale43_band(band, BAND_H, dst, (y0 * 4) / 3, 960, phase_a.scale_row, phase_b.scale_row, 0);
+        menu_draw();
+        scale43_band(band, BAND_H, dst, (y0 * 4) / 3, 960, tmp_rows, tmp_rows+960, 0);
     }
 
     /* Alpha-composite NOVA OSD over live LUT-graded viewfinder scene */

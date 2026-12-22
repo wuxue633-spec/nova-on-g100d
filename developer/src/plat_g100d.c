@@ -36,6 +36,8 @@
 void pages_lang_names(void);
 void pages_init(void);
 void g100d_menu_key(u32 pressed, u32 held);
+void feat_look_tick(u32 now);
+void feat_look_flush(void);
 extern int cfg_load_result;
 void g100d_cfg_begin(void);
 void g100d_restore_video(void);
@@ -72,7 +74,7 @@ void *p_memset(void *d, int c, u32 n) { return memset(d, c, n); }
 #define G100D_STATE_MAGIC 0x41564F4Eu /* 'NOVA' */
 #include "preview_version.h"
 #define DISP_HOLD_FRAMES  24u
-#define BAND_H            12
+#define BAND_H            45
 #define G100D_OSD_STRIDE  1024u       /* 0x1000 bytes = 1024 u32 words */
 #define G100D_SCR_W       960u
 #define G100D_SCR_H       640u
@@ -111,9 +113,11 @@ typedef struct {
 __attribute__((section(".bss.state"), aligned(64), used))
 volatile g100d_nova_state g_state;
 
-/* ---- FARPOOL (0x05340000..0x0537FFFF, 256 KiB) ---- */
+/* ---- FARPOOL (0x05340000..0x0537FFFF, 256 KiB) ----
+ * Unified 45-row band buffer (129,600 B, only 11 bands/frame -> 3.6x faster menu_draw!).
+ * Also holds the two 260x32 HUD chip sprites while !menu_open, and provides 126 KiB scratch
+ * for cube.c (now large enough even for 65^3 .cube files!). Single-canister UI uses slot0. */
 static u32 g_band_buf[SCR_W * BAND_H] FAR __attribute__((aligned(64)));
-static u8  g_lease_pool[96256] FAR __attribute__((aligned(64)));    /* 96,256 B for can.c 4 slots (96,240 B) */
 static volatile int g_lease_used;
 static u32 scale_a[960] FAR;
 static u32 scale_b[960];
@@ -122,7 +126,7 @@ static u32 scale_b[960];
 static u8  g_nova_stack[12 * 1024] __attribute__((aligned(8)));       /* 12 KiB dedicated RTOS task stack */
 static g100d_ctsk_t g_ctsk;
 static u32 g_task_id;
-static u32 s_band_hash[SCR_H / BAND_H + 1];
+static u32 s_tile_hash[SCR_H / BAND_H + 2][4] FAR;
 static u32 g_hash_front;
 static int g_hash_valid;
 static u16 g_packed_lut[2][LUT3D_PACKED_U16] __attribute__((aligned(64)));
@@ -337,13 +341,12 @@ u32 p_ticks(void) { return g_ticks_ms; }
 
 void *p_lease(u32 size)
 {
-    if (g_lease_used || size > sizeof(g_lease_pool)) return 0;
-    g_lease_used = 1;
-    return g_lease_pool;
+    (void)size;
+    return 0; /* Single-canister UI uses can.c built-in slot0; frees 96 KiB FARPOOL for 45-row bands! */
 }
 void p_unlease(void *p)
 {
-    if (p == g_lease_pool) g_lease_used = 0;
+    (void)p;
 }
 void *p_scratch(u32 *len)
 {
@@ -548,7 +551,7 @@ int  nova_fs_ok(void)
 {
     return !g_state.menu_open && !g_need_restore_fb && !g_touch_down &&
            !g_hold_active && !p_recording() && get_lcd_fbs(0, 0, 0) &&
-           g_ticks_ms - g_last_input >= 4000u;
+           g_ticks_ms - g_last_input >= 600u;
 }
 u32  nova_card_events = 0;
 void ovl_tick(u32 now) { (void)now; }
@@ -631,14 +634,28 @@ static u32 map_gkey_to_nova(u32 g)
  * Runs inside dedicated low-priority RTOS background task `nova_task` (NEVER in ISP or EGL threads!).
  * While menu_open==1, disp_swap freezes `front` on scan-out so GPU NEVER touches `front`.
  */
-static void osd_flush_rows(u32 fb, int y0, int h)
+/* 4-tile (180 px each -> 240 dst px = 960 B = 15 cache lines) FNV hash in one cache-hot pass */
+static __attribute__((optimize("O2"))) void band_tile_hashes(const u32 *buf, int bh, u32 out[4])
 {
-    for (int y = y0; y < y0 + h; y++) {
-        dcache_clean((void *)(fb + (u32)y * G100D_OSD_STRIDE * 4u), G100D_SCR_W * 4u);
+    u32 h0 = 0x811c9dc5u, h1 = h0, h2 = h0, h3 = h0;
+    for (int y = 0; y < bh; y++) {
+        const u32 *r = buf + y * SCR_W;
+        for (int x = 0; x < 180; x += 2) {
+            u32 a0 = r[x + 1], a1 = r[x + 181], a2 = r[x + 361], a3 = r[x + 541];
+            u32 v0 = r[x]       ^ ((a0 << 7) | (a0 >> 25));
+            u32 v1 = r[x + 180] ^ ((a1 << 7) | (a1 >> 25));
+            u32 v2 = r[x + 360] ^ ((a2 << 7) | (a2 >> 25));
+            u32 v3 = r[x + 540] ^ ((a3 << 7) | (a3 >> 25));
+            h0 = (h0 ^ v0) * 0x01000193u;
+            h1 = (h1 ^ v1) * 0x01000193u;
+            h2 = (h2 ^ v2) * 0x01000193u;
+            h3 = (h3 ^ v3) * 0x01000193u;
+        }
     }
+    out[0] = h0; out[1] = h1; out[2] = h2; out[3] = h3;
 }
 
-static int render_nova_front(void)
+static int render_nova_front(int top_only)
 {
     u32 front = 0u, back = 0u;
     if (!get_lcd_fbs(&front, &back, 0) || !front) return 0;
@@ -649,30 +666,39 @@ static int render_nova_front(void)
     if (front != g_hash_front) g_hash_valid = 0;
 
     u32 *osd = (u32 *)front;
-    int sent = 0;
-    for (int y0 = 0, i = 0; y0 < SCR_H; y0 += BAND_H, i++) {
-        if (!g_state.menu_open) { g_hash_valid = 0; return sent; }
-        g_band(g_band_buf, y0, BAND_H);
+    int sent_tiles = 0;
+    int max_y = (top_only && g_hash_valid) ? (BAND_H * 2) : SCR_H;
+    for (int y0 = 0, i = 0; y0 < max_y; y0 += BAND_H, i++) {
+        if (!g_state.menu_open) { g_hash_valid = 0; return sent_tiles; }
+        int bh = (y0 + BAND_H <= SCR_H) ? BAND_H : (SCR_H - y0);
+        g_band(g_band_buf, y0, bh);
         menu_draw();
-        u32 hs = g_band_hash();
-        if (g_hash_valid && s_band_hash[i] == hs) continue;
-        s_band_hash[i] = hs;
+        u32 th[4];
+        band_tile_hashes(g_band_buf, bh, th);
         int dy0 = (y0 * 4) / 3;
-        int dh  = (BAND_H * 4) / 3;
-        scale43_band(g_band_buf, BAND_H, osd, dy0, (int)G100D_OSD_STRIDE, scale_a, scale_b, 1);
-        osd_flush_rows(front, dy0, dh);
-        sent++;
+        int t = 0;
+        while (t < 4) {
+            if (g_hash_valid && s_tile_hash[i][t] == th[t]) { t++; continue; }
+            int t0 = t;
+            while (t < 4 && (!g_hash_valid || s_tile_hash[i][t] != th[t])) {
+                s_tile_hash[i][t] = th[t];
+                t++;
+            }
+            /* scale43_band_x scales & flushes ONLY dirty 240-px tiles (exact 64B cache-line aligned!) */
+            scale43_band_x(g_band_buf, bh, t0 * 180, t * 180, osd, dy0, (int)G100D_OSD_STRIDE, scale_a, scale_b, 1);
+            sent_tiles += (t - t0);
+        }
     }
     g_hash_front = front;
     g_hash_valid = 1;
     g_state.menu_renders++;
-    return sent;
+    return sent_tiles;
 }
 
-/* Double-buffered 260x32 chip slots inside unused g_lease_pool while !menu_open (ZERO extra RAM, ZERO race!) */
+/* Double-buffered 260x32 chip slots inside unused g_band_buf while !menu_open (ZERO extra RAM, ZERO race!) */
 static inline u32 *chip_slot_ptr(u32 idx)
 {
-    return (u32 *)(g_lease_pool + (idx & 1u) * 0x9000u);
+    return (u32 *)((u8 *)g_band_buf + (idx & 1u) * 0x9000u);
 }
 
 static void update_boot_chip_sprite(void)
@@ -845,12 +871,12 @@ void key_scan_pre(u32 *kbuf)
             return;
         }
         if (edge) {
-            g_key_rep_t0 = g_ticks_ms + 320u;
+            g_key_rep_t0 = g_ticks_ms + 220u;
             kq_push(map_gkey_to_nova(edge), map_gkey_to_nova(held));
         } else if (held & (GKEY_UP | GKEY_DOWN | GKEY_LEFT | GKEY_RIGHT)) {
             /* Smooth auto-repeat when holding directional keys */
             if ((int)(g_ticks_ms - g_key_rep_t0) >= 0) {
-                g_key_rep_t0 = g_ticks_ms + 90u;
+                g_key_rep_t0 = g_ticks_ms + 65u;
                 u32 rk = map_gkey_to_nova(held & (GKEY_UP | GKEY_DOWN | GKEY_LEFT | GKEY_RIGHT));
                 kq_push(rk, map_gkey_to_nova(held));
             }
@@ -988,7 +1014,7 @@ static void nova_task(u32 exinf)
     }
     g100d_cfg_begin();
 
-    /* 6. Main UI & HUD loop (60 Hz while menu open, 40 Hz idle) */
+    /* 6. Main UI & HUD loop (VSYNC-paced for both 30Hz & 60Hz LCD modes, 40 Hz idle) */
     u32 last_draw = 0u;
     u32 hud_div = 0u;
     u32 up_t0 = g_ticks_ms;
@@ -1042,6 +1068,7 @@ static void nova_task(u32 exinf)
             }
 
             if (!menu_is_open()) {
+                feat_look_flush();
                 g_state.menu_open = 0u;
                 g_kq_tail = g_kq_head;
                 g_tq_tail = g_tq_head;
@@ -1062,28 +1089,43 @@ static void nova_task(u32 exinf)
                 g_ui_dirty = 1u;
             }
 
+            feat_look_tick(g_ticks_ms);
+
             int anim = menu_animating();
             u32 now = g_ticks_ms;
-            if (g_ui_dirty || anim || (now - last_draw) >= 1000u) {
+            int keepalive = !g_ui_dirty && !anim && (now - last_draw) >= 1000u;
+            if (g_ui_dirty || anim || keepalive) {
+                now = g_ticks_ms;
                 if ((now - last_draw) >= 1000u) {
                     u8 mm = ((volatile const u8 *)G100D_RTC_BUF_RAM)[4];
                     if (mm != g_last_clk_min) g_last_clk_min = mm;
                 }
+                /* Render immediately on key/touch input (ZERO artificial EGL wait lag!) */
                 menu_tick(now);
-                int sent = render_nova_front();
-                /* Account for real render time (~1.5 ms/band) so spring physics stay snappy 1:1 real-time! */
-                u32 r_ms = ((u32)sent * 3u) >> 1;
-                if (r_ms > 45u) r_ms = 45u;
+                int sent_tiles = render_nova_front(keepalive);
+                /* Account for real render time (~0.625 ms/dirty tile) so spring timing stays rock-solid 60fps */
+                u32 r_ms = (sent_tiles > 0) ? (((u32)sent_tiles * 5u + 4u) >> 3) : 0u;
+                if (sent_tiles > 0 && r_ms == 0u) r_ms = 1u;
+                if (r_ms > 28u) r_ms = 28u;
                 g_ticks_ms += r_ms;
                 last_draw = g_ticks_ms;
                 g_ui_dirty = 0u;
                 anim = menu_animating();
+                if (g_ui_dirty || g_kq_tail != g_kq_head || g_tq_tail != g_tq_head) {
+                    nova_sleep(2);
+                } else if (anim) {
+                    /* Adaptive 60fps pacing (16ms target): smooth micro-animations without CPU jitter */
+                    nova_sleep(r_ms < 14u ? (15u - r_ms) : 2u);
+                } else {
+                    nova_sleep(4);
+                }
+                continue;
             }
-            /* Short yield (4ms) while animating or input pending for crisp 30-50 FPS response! */
-            if (anim || g_ui_dirty || g_kq_tail != g_kq_head || g_tq_tail != g_tq_head) {
-                nova_sleep(4);
+            /* Fast 4ms idle polling in menu for snappy key/touch response */
+            if (g_ui_dirty || g_kq_tail != g_kq_head || g_tq_tail != g_tq_head) {
+                nova_sleep(2);
             } else {
-                nova_sleep(16);
+                nova_sleep(4);
             }
         } else {
             if (menu_is_open()) {
@@ -1102,9 +1144,9 @@ static void nova_task(u32 exinf)
             /* Update double-buffered boot/status chip sprite */
             update_boot_chip_sprite();
 
-            /* Auto-save NOVA.CFG to SD card when settings change (never while recording!) */
+            /* Auto-save NOVA.CFG quickly (~0.6s after menu closes, never while recording!) */
             if (p_recording()) g_last_input = g_ticks_ms;
-            else if ((hud_div & 7u) == 0u) {
+            else if ((hud_div & 3u) == 0u) {
                 feat_tick(g_ticks_ms, 0);
             }
 

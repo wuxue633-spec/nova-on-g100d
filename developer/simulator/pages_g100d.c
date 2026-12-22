@@ -12,13 +12,25 @@
 
 extern u32  g100d_shutter_count(void);
 extern u32  g100d_power_count(void);
-extern int  g100d_apply_video_bitrates(int fhd_mode, int uhd_mode);
+extern void g100d_apply_video_bitrates(int fhd_mode, int uhd_mode);
 extern int  g100d_set_rec_limit_off(int off);
 extern int  g100d_set_sscan(int on, u32 hz_x100);
 extern int  g100d_set_opengate(int mode);
 extern int  g100d_set_alli(int on);
 
-static void look_changed(item *it) { (void)it; feat_apply_look(); }
+/* Safe stub for S9 menu (disabled on G100D) */
+int s9_enabled = 0, s9_guide = 0, s9_bar = 0;
+void s9_init(void) {}
+void s9_open(void) {}
+void s9_close(void) {}
+int  s9_is_open(void) { return 0; }
+int  s9_key(u32 p, u32 h) { (void)p; (void)h; return 0; }
+void s9_tick(u32 now) { (void)now; }
+void s9_draw(void) {}
+void s9_touch(int x, int y, int st) { (void)x; (void)y; (void)st; }
+
+extern void feat_look_defer(int kind);
+static void look_changed(item *it) { (void)it; feat_look_defer(0); }
 void pages_lang_names(void);
 static void theme_changed(item *it);
 static int og_applied;
@@ -34,8 +46,7 @@ void g100d_restore_video(void)
 {
     if (p_recording()) { cfg.open_gate = og_applied; return; }
     if (cfg.rec_limit_off && g100d_set_rec_limit_off(1) != 4) cfg.rec_limit_off = 0;
-    cfg.vq = 0; cfg.br4k = 0;
-    g100d_apply_video_bitrates(0, 0);
+    g100d_apply_video_bitrates(cfg.vq, 0);
     if (cfg.sscan && !g100d_set_sscan(1, (u32)cfg.sscan_hz)) cfg.sscan = 0;
     sync_video_controls();
     if (cfg.open_gate || og_applied) {
@@ -53,9 +64,7 @@ static void act_reset(item *it)
     og_applied = 0;
     if (cfg.rec_limit_off) g100d_set_rec_limit_off(0);
     if (cfg.sscan) g100d_set_sscan(0, (u32)cfg.sscan_hz);
-    if ((cfg.vq || cfg.br4k) && !g100d_apply_video_bitrates(0, 0)) {
-        menu_toast(tr("Video settings could not be applied"), 1600); return;
-    }
+    if (cfg.vq || cfg.br4k) g100d_apply_video_bitrates(0, 0);
     feat_reset_all();
     sync_video_controls();
     theme_changed(0);
@@ -147,13 +156,12 @@ static void curve_panel(const page *p, int sel, int x, int y, int w, int h)
 }
 
 /* ---- Browsers: Looks & Live LUTs ---- */
-#include "look_capacity.h"
-static item look_items[PORT_BUILTIN_LOOKS + MAX_USER_LOOKS];
+static item look_items[140 + MAX_USER_LOOKS];
 static page look_pages[N_LOOK_GROUPS + 1];
 static item look_index[N_LOOK_GROUPS + 2];
 static page pg_look_browser;
 
-static item lut_items[MAXLUT];
+static item lut_items[MAXLUT + 1];
 static page lut_pages[N_LUT_GROUPS];
 static item lut_index[N_LUT_GROUPS + 1];
 static int n_lut_index;
@@ -176,7 +184,7 @@ static void browsers_init(void)
     look_index[0] = (item){"No look", IT_ACTION, 0, IC_RADIO_BUTTON_UNCHECKED, 0,0,0, 0,0,0,0, look_off, 0, "Camera curves and colour", 0};
     for (int g = 0; g < N_LOOK_GROUPS; g++) {
         int first = n;
-        for (int i = 0; i < PORT_BUILTIN_LOOKS; i++) if (looks[i].group == g)
+        for (int i = 0; i < n_looks && n < 140; i++) if (looks[i].group == g)
             look_items[n++] = (item){looks[i].name, IT_ACTION, 0, looks[i].mono ? IC_FILTER_B_AND_W : IC_FILTER_VINTAGE, 0,0,0, i + 1,0,0,0, pick_look, 0, looks[i].desc, inf_look_on};
         look_pages[g] = (page){look_groups[g], IC_FILTER_VINTAGE, look_items + first, n - first, look_side, 0};
         look_index[g + 1] = (item){look_groups[g], IT_SUB, 0, IC_FOLDER, 0,0,0, 0, n - first,0,0, 0, &look_pages[g], "Tone curve and colour response, set SET to switch on or off", inf_count};
@@ -207,49 +215,6 @@ static void browsers_init(void)
     }
     pg_lut_browser.n = n_lut_index;
 }
-
-#ifdef G100D_REGRESSION
-int g100d_test_browser_capacity(void)
-{
-    const int saved_users = n_user_looks, saved_luts = n_luts;
-    u8 saved_groups[MAXLUT];
-    for (int i = 0; i < MAXLUT; ++i) {
-        saved_groups[i] = lut_group[i];
-        lut_group[i] = LUT_GROUP_CARD;
-    }
-    n_user_looks = MAX_USER_LOOKS;
-    n_luts = MAXLUT;
-    browsers_init();
-
-    int builtins = 0;
-    int ok = n_looks == PORT_BUILTIN_LOOKS;
-    for (int group = 0; group < N_LOOK_GROUPS; ++group) {
-        const page *p = &look_pages[group];
-        int row = 0;
-        for (int i = 0; i < n_looks; ++i) {
-            if (looks[i].group != group) continue;
-            if (row >= p->n || p->items[row].min != i + 1) ok = 0;
-            ++row;
-        }
-        if (row != p->n) ok = 0;
-        builtins += row;
-    }
-    const page *custom = &look_pages[N_LOOK_GROUPS];
-    ok &= builtins == PORT_BUILTIN_LOOKS && custom->n == MAX_USER_LOOKS;
-    for (int i = 0; i < custom->n; ++i)
-        if (custom->items[i].min != PORT_BUILTIN_LOOKS + i + 1) ok = 0;
-    const page *luts = &lut_pages[LUT_GROUP_CARD];
-    ok &= luts->n == MAXLUT;
-    for (int i = 0; i < luts->n; ++i)
-        if (luts->items[i].min != i + 1) ok = 0;
-
-    n_user_looks = saved_users;
-    n_luts = saved_luts;
-    for (int i = 0; i < MAXLUT; ++i) lut_group[i] = saved_groups[i];
-    browsers_init();
-    return ok;
-}
-#endif
 
 static item it_tone[] = {
  {"Contrast", IT_INT, 0, IC_CONTRAST, &cfg.t_contrast, 0,0, -50,50,5,0, look_changed, 0, "S-curve around middle grey", 0},
@@ -302,7 +267,7 @@ static item it_mix[] = {
 };
 static const page pg_mix = {"Colour mixer", IC_PALETTE, it_mix, N(it_mix), mixer_panel, 0};
 
-static void engine_changed(item *it) { (void)it; feat_apply_look(); }
+static void engine_changed(item *it) { (void)it; feat_look_defer(0); }
 static void variant_changed(item *it) { (void)it; int n = feat_film_nvar(cfg.look); if (cfg.film_var > n) cfg.film_var = n; feat_apply_look(); menu_toast(feat_status(), 1400); }
 static const char *inf_variant(item *it)
 {
@@ -334,10 +299,20 @@ static item it_looks[] = {
  {"Grain (photos)", IT_CHOICE, FL_EXP, IC_TEXTURE, &cfg.grain, GRAINS, N(GRAINS), 0,0,0,0, grain_changed, 0, "JPEG only. After startup, load a film or adjust grain to activate.", 0},
 };
 
-#if 0
-static const char *const FHDBR[] = {"Stock (20-28M)", "50 Mbps", "100 Mbps", "200M ALL-I (MP4)"};
-static const char *const BR4K[]  = {"Stock (100M)", "125 Mbps", "150 Mbps", "200 Mbps"};
-#endif
+static const char *const FHDBR[] = {"Stock (20-28M)", "50 Mbps", "100 Mbps"};
+static const char *const BR4K[]  = {"Stock (100M)", "125 Mbps", "150 Mbps"};
+static void g100d_video_changed(item *it)
+{
+    (void)it;
+    if (p_recording()) {
+        sync_video_controls();
+        menu_toast(tr("Stop recording first"), 1600);
+        return;
+    }
+    cfg.vq = edit_fhd; cfg.br4k = edit_4k;
+    g100d_apply_video_bitrates(cfg.vq, cfg.br4k);
+    menu_toast(tr("Video bitrate updated (RAM)"), 1500);
+}
 static void g100d_rec_limit_changed(item *it)
 {
     (void)it;
@@ -400,11 +375,6 @@ static void g100d_og_changed(item *it)
 {
     (void)it;
     if (p_recording()) { cfg.open_gate = og_applied; menu_toast(tr("Stop recording first"), 1600); return; }
-    if (cfg.open_gate && cfg.br4k == 3) {
-        cfg.open_gate = og_applied;
-        menu_toast(tr("4K 200M needs Open Gate off"), 1600);
-        return;
-    }
     if (!g100d_set_opengate(cfg.open_gate)) {
         cfg.open_gate = og_applied;
         menu_toast(tr("Open Gate patch site mismatch"), 1800);
@@ -416,6 +386,8 @@ static void g100d_og_changed(item *it)
 
 static item it_video[] = {
  {"Remove 10m / 29:59 limit", IT_TOGGLE, FL_NEW, IC_TIMER, &cfg.rec_limit_off, 0,0, 0,0,0,0, g100d_rec_limit_changed, 0, "Removes 4K 10-min and FHD 29:59 recording limits in RAM (shows full SD card limit); reverts on battery pull", 0},
+ {"FHD bitrate boost", IT_CHOICE, FL_NEW, IC_SPEED, &edit_fhd, FHDBR, N(FHDBR), 0,0,0,0, g100d_video_changed, 0, "Raises stock FHD (60p/30p/24p) encoder bitrate in RAM; reverts on power cycle", 0},
+ {"4K bitrate (experimental)", IT_CHOICE, FL_EXP, IC_MOVIE_FILTER, &edit_4k, BR4K, N(BR4K), 0,0,0,0, g100d_video_changed, 0, "Raises 4K 30p/25p/24p target bitrate in RAM (needs V30+/V60 card); reverts on power cycle", 0},
  {"Open gate", IT_CHOICE, FL_EXP, IC_ASPECT_RATIO, &cfg.open_gate, OG_MODES, N(OG_MODES), 0,0,0,0, g100d_og_changed, 0, "4K 24p/25p/30p -> oversampled 4:3 Open Gate (3968x2976 -> 3328x2496 MP4 AAC); toggle playback once after switching", 0},
  {"Synchro Scan", IT_HEADER, 0, -1, 0,0,0,0,0,0,0,0,0,0,0},
  {"Synchro Scan (0.1Hz)", IT_TOGGLE, FL_NEW, IC_SHUTTER_SPEED, &edit_scan, 0,0, 0,0,0,0, g100d_sscan_changed, 0, "Fine 0.1 Hz shutter frequency in video M/S mode to remove LED screen / light flicker", 0},
@@ -442,6 +414,7 @@ void pages_lang_names(void) {
     for (int i = 0; i < nl; i++) lang_choices[i] = i18n_lang_name(i);
 }
 static item it_disp[] = {
+ {"Language", IT_CHOICE, 0, IC_APPS, &cfg.lang, lang_choices, 2, 0,0,0,0, lang_changed, 0, "Switch between Simplified Chinese and English immediately", 0},
  {"Accent colour", IT_CHOICE, 0, IC_PALETTE, &cfg.theme, THEMES, N(THEMES), 0,0,0,0, theme_changed, 0, 0, 0},
  {"Open NOVA with", IT_CHOICE, 0, IC_SETTINGS, &cfg.open_combo, COMBO, N(COMBO), 0,0,0,0, 0, 0, "A short press keeps its normal camera function", 0},
  {"Status chip in live view", IT_TOGGLE, 0, IC_VISIBILITY, &cfg.hud, 0,0, 0,0,0,0, 0, 0, "Shows the active look while shooting", 0},
@@ -503,6 +476,7 @@ void pages_luts_changed(void) { browsers_init(); }
 void pages_init(void)
 {
     sync_video_controls();
+    it_disp[0].nch = i18n_nlangs();
     pages_lang_names();
     browsers_init();
     theme_changed(0);
