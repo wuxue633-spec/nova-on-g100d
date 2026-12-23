@@ -1,5 +1,24 @@
 **English** · [简体中文](#zh-cn)
 
+> **Fork 说明（`v0.911-fluid` 分支 / Release）**：本分支基于上游 `SodaPromise/nova-on-g100d` **V0.911 Preview**（`bb7ea39`）构建，同时提供 **无 S9 菜单版（Standard）** 与 **S9 菜单版（S9 Beta / `cache16`）** 两套固件，均适配 **Flash 持久化** 与 **RAM 临时引导** 双路线，并合入了抗撕裂与流畅动画优化。
+>
+> - **与旧版区别**：此前 `v0.908-fluid-ui` 为 v0.908 单罐侧栏改版；`v0.91-pure-fluid` 为不含 `s9_bridge` 的 V0.91 纯净版；本版 `v0.911-fluid` 跟进上游 V0.911（已修复 #3 S9 关机秒开机卡死），并统一同步双版本优化。
+> - **核心修复与优化**：
+>   - **S9 菜单抗撕裂**：解除帧末合并刷新（`int defer = 0;`），让 S9 菜单与经典 NOVA 统一走每 4 输出行即时 L1 流式清理（`DCCMVAC + dsb sy`）；取消弹窗 24px 水平滑入位移；翻页直切到位（保留页内高亮条轻快弹簧 `900 → 1150` 与触摸拖拽）。
+>   - **胶卷架原地 3D 聚焦弹入**：移除原版横飞/位移残影，改为中心胶卷罐原地微缩放弹入 + 轻微 3D 旋转，触摸滑动改为阈值切卷；进入二级页列表轻盈上滑、返回主页罐体轻转回位。
+>   - **跟手弹簧与微交互**：加快列表/高亮/滑块/弹层弹簧阻尼；开场光圈缩短至 `220 ms`；按压高光柔化（`40 → 18`）；卸载/切换提示条缩短至 `450 ms`（底限 `350 ms`，淡入淡出 `90 / 140 ms`），切卷立即清除旧提示；静止 1s 保活仅刷顶栏。
+>   - **快速安全落盘 & 启动提示**：保留录像/按键/FNV-1a 安全保护，关菜单约 `0.6 s` 自动落盘 `NOVA.CFG`；开机启动提示缩短至约 `0.4 s`。
+> - **适配模式（Flash & RAM 双路线通用）**：
+>   - **Flash 持久化模式**：将所选版本的 `G100DLDR.BIN` 覆盖复制到 SD 卡根目录并删除旧 `NOVA.RUN`，保留 `NOVALUTS.BIN` / `NOVA.CFG` / `NOVA.NEW`（无需重刷 Flash）。
+>   - **RAM 临时模式**：按 `docs/ram-mode.md` 引导，并替换 SD 卡根目录 `G100DLDR.BIN`（首次使用同时放入 `NOVALUTS.BIN`）。
+> - **固件产物与 SHA-256（位于 `dist/firmware-v0.911/`）**：
+>   - 无 S9 菜单版（Standard，`270,184 B`）：`4b9563eaa7e3c201a172c15857475f5f4a4bc242f4f806cf949014276445184d`
+>   - S9 菜单版（S9 Beta / `cache16`，`350,020 B`）：`76fdcc234db3c039350a9dc0ecc7ef389d7d52ade880b9ee10dc1acfd8c6ddf5`
+>   - 共享 LUT 包（`NOVALUTS.BIN`，`721,120 B`）：`bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8`
+> - **致谢**：感谢 [SodaPromise/nova-on-g100d](https://github.com/SodaPromise/nova-on-g100d) 与 [frxncyyy/nova](https://github.com/frxncyyy/nova) 原作者及社区贡献者。
+
+---
+
 <a id="english"></a>
 
 > **NOVA-on-G100D is an independent port of [frxncyyy/nova](https://github.com/frxncyyy/nova) to the Panasonic LUMIX DC-G100D.**

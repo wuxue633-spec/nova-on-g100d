@@ -183,12 +183,12 @@ static int n_lut_index;
 
 static const char *inf_look_on(item *it) { return cfg.look == it->min ? "Active" : ""; }
 static const char *inf_lut_on(item *it) { return cfg.lut == it->min ? "Active" : ""; }
-static void pick_look(item *it) { cfg.look = cfg.look == it->min ? 0 : it->min; feat_apply_look(); menu_toast(cfg.look ? look_get(cfg.look)->name : tr("Look off"), 1200); }
-static void pick_lut(item *it) { feat_lut_select(cfg.lut == it->min ? 0 : it->min); menu_toast(cfg.lut ? lut_name[cfg.lut - 1] : (it->min ? tr("Could not load LUT") : tr("LUT off")), 1200); }
+static void pick_look(item *it) { cfg.look = cfg.look == it->min ? 0 : it->min; feat_apply_look(); menu_toast(cfg.look ? look_get(cfg.look)->name : tr("Look off"), 450); }
+static void pick_lut(item *it) { feat_lut_select(cfg.lut == it->min ? 0 : it->min); menu_toast(cfg.lut ? lut_name[cfg.lut - 1] : (it->min ? tr("Could not load LUT") : tr("LUT off")), 450); }
 static void look_side(const page *p, int sel, int x, int y, int w, int h) { preview_look = p->items[sel].min; curve_panel(p, sel, x, y, w, h); preview_look = -1; }
 static page pg_lut_browser = {"Live LUT library", IC_LAYERS, lut_index, 1, 0, 0};
-static void look_off(item *it) { (void)it; cfg.look = 0; feat_apply_look(); menu_toast(tr("Look off"), 1000); }
-static void lut_off(item *it) { (void)it; feat_lut_select(0); menu_toast(tr("LUT off"), 1000); }
+static void look_off(item *it) { (void)it; cfg.look = 0; feat_apply_look(); menu_toast(tr("Look off"), 450); }
+static void lut_off(item *it) { (void)it; feat_lut_select(0); menu_toast(tr("LUT off"), 450); }
 static const char *inf_count(item *it) { static char b[12]; fmt_int(b, it->max); return b; }
 
 static void browsers_init(void)
@@ -327,7 +327,7 @@ static item it_mix[] = {
 static const page pg_mix = {"Colour mixer", IC_PALETTE, it_mix, N(it_mix), mixer_panel, 0};
 
 static void engine_changed(item *it) { (void)it; feat_apply_look(); }
-static void variant_changed(item *it) { (void)it; int n = feat_film_nvar(cfg.look); if (cfg.film_var > n) cfg.film_var = n; feat_apply_look(); menu_toast(feat_status(), 1400); }
+static void variant_changed(item *it) { (void)it; int n = feat_film_nvar(cfg.look); if (cfg.film_var > n) cfg.film_var = n; feat_apply_look(); menu_toast(feat_status(), 500); }
 static const char *inf_variant(item *it)
 {
     (void)it; static char b[40];
@@ -341,7 +341,7 @@ static void grain_changed(item *it)
 {
     (void)it;
     feat_grain_changed();
-    menu_toast(tr(GRAINS[cfg.grain]), 1400);
+    menu_toast(tr(GRAINS[cfg.grain]), 500);
 }
 static item it_looks[] = {
  {"Looks", IT_HEADER, 0, -1, 0,0,0,0,0,0,0,0,0,0,0},

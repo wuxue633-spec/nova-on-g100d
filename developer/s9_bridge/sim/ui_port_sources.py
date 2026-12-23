@@ -152,6 +152,61 @@ static int peek_film_step(int d)'''),
         ('g_textb_fit(&F_SM, x, 154, b, C_TEXT2, 0, 360);',
          '''g_textb_fit(&F_SM, x, 154, b, C_TEXT2, 0, 360);
     if (f) g_textb_fit(&F_XS, x, 212, shelf_names[shelf_of(f)], C_TEXT3, 0, 360);'''),
+        ('static void lut_set(int idx) { feat_lut_select(idx < 0 ? 0 : idx + 1); lp_idx = -2; menu_toast(cfg.lut ? lut_name[cfg.lut - 1] : "Live LUT off", 1200); }',
+         'static void lut_set(int idx) { feat_lut_select(idx < 0 ? 0 : idx + 1); lp_idx = -2; menu_toast(cfg.lut ? lut_name[cfg.lut - 1] : "Live LUT off", 450); }'),
+        ('static void shelf_step(int d) { int t = sh_target + d; if (t < 0) { sh_nudge = -1; return; } if (t >= sh_n) { sh_nudge = 1; return; } sh_target = t; }',
+         'static void shelf_step(int d) { int t = sh_target + d; if (t < 0 || t >= sh_n) return; ui_toast_show("", 0, now); sh_target = t; sh_pos.x = t << 16; sh_pos.v = 0; sh_in_sc.x = 246 << 16; sh_in_sc.v = 0; sh_in_rot.x = (d > 0 ? -Q16(1) : Q16(1)) / 22; sh_in_rot.v = 0; }'),
+        ('load_film(0); menu_toast("Film unloaded: camera style", 1500); return;',
+         'load_film(0); menu_toast("Film unloaded: camera style", 450); return;'),
+        ('load_film(0); menu_toast("Film unloaded: camera style", 1500); }',
+         'load_film(0); menu_toast("Film unloaded: camera style", 450); }'),
+        ('menu_toast("Loaded", 1200)', 'menu_toast("Loaded", 450)'),
+        ('static int iris_on(void) { return now - opened_at < 380; }',
+         'static int iris_on(void) { return now - opened_at < 220; }'),
+        ('ui_iris(ease_out(clamp12(t, 380)), 2000 + t * 9)',
+         'ui_iris(ease_out(clamp12(t, 220)), 2000 + t * 12)'),
+        # Film-shelf in-place 3D turn+pop + secondary page slide-in + crisp springs (ported from f1e625c)
+        ('static spring sh_pos, sh_drop; static int sh_drop_dir;',
+         'static spring sh_pos, sh_drop, sh_in_sc, sh_in_rot; static int sh_drop_dir;'),
+        ('if (mid && leader_mid) p.leader = leader_mid;',
+         '''if (mid) {
+            int sc = clampi(sh_in_sc.x >> 16, 200, 264);
+            p.scale = p.scale * sc / 256;
+            p.rot += sh_in_rot.x;
+            p.floor_y += (256 - sc) / 4;
+            if (ABS(sh_in_rot.v) > 25000) p.fast = 1;
+        }
+        if (mid && leader_mid) p.leader = leader_mid;'''),
+        ('else if (!held) m |= spring_step(&L.scroll, L.scroll_to << 16, dt, 300, 95);',
+         'else if (!held) m |= spring_step(&L.scroll, L.scroll_to << 16, dt, 480, 98);'),
+        ('m |= spring_step(&L.hl, L.y[L.sel] << 16, dt, 360, 82);',
+         'm |= spring_step(&L.hl, L.y[L.sel] << 16, dt, 520, 95);'),
+        ('m |= spring_step(&L.hlh, L.h[L.sel] << 16, dt, 360, 82);',
+         'm |= spring_step(&L.hlh, L.h[L.sel] << 16, dt, 520, 95);'),
+        ('spring_step(&knob[i], tg, dt, 400, 75);',
+         'spring_step(&knob[i], tg, dt, 520, 94);'),
+        ('spring_step(&sheet, (picker || confirm || adj) ? Q16(1) : 0, dt, 300, 95);',
+         'spring_step(&sheet, (picker || confirm || adj) ? Q16(1) : 0, dt, 440, 95);'),
+        ('else if (!(tc.down && tc.mode == M_SHEET)) spring_step(&sh_scroll, sh_scroll_to << 16, dt, 300, 95);',
+         'else if (!(tc.down && tc.mode == M_SHEET)) spring_step(&sh_scroll, sh_scroll_to << 16, dt, 420, 98);'),
+        ('if (s == SC_HOME) { spring_step(&home_spin, 0, dt, 90, 70); if (cfg.look) can_want(cfg.look); }',
+         'if (s == SC_HOME) { spring_step(&home_spin, 0, dt, 160, 82); if (cfg.look) can_want(cfg.look); }'),
+        ('if (!(tc.down && tc.drag && tc.mode == 2)) spring_step(&sh_pos, goal, dt, 210, 86);',
+         'sh_pos.x = sh_target << 16; sh_pos.v = 0;'),
+        ('spring_step(&sh_drop, 0, dt, 260, 90);',
+         'sh_drop.x = 0; sh_drop.v = 0; spring_step(&sh_in_sc, 256 << 16, dt, 460, 90); spring_step(&sh_in_rot, 0, dt, 420, 90);'),
+        ('if (s == SC_SHELF) m |= sh_pos.v != 0 || sh_pos.x != (sh_target << 16) || sh_drop.x != 0 || sh_loading;',
+         'if (s == SC_SHELF) m |= sh_pos.v != 0 || sh_pos.x != (sh_target << 16) || sh_drop.x != 0 || sh_loading || sh_in_sc.v != 0 || (sh_in_sc.x >> 16) != 256 || sh_in_rot.v != 0 || ABS(sh_in_rot.x) > 48;'),
+        ('if (tc.mode == M_SHELF) { int p = tc.start - dx * 65536 / 150; sh_pos.x = clampi(p, -Q16(1) / 3, ((sh_n - 1) << 16) + Q16(1) / 3); sh_pos.v = 0; sh_target = clampi((sh_pos.x + 32768) >> 16, 0, sh_n - 1); }',
+         'if (tc.mode == M_SHELF) { (void)dx; }'),
+        ('case M_SHELF: { int p = sh_pos.x - v * 65536 / 150 * 22 / 100; sh_target = clampi((p + 32768) >> 16, 0, sh_n - 1); } break;',
+         'case M_SHELF: if (dx < -40 || dx > 40) shelf_step(dx < 0 ? 1 : -1); break;'),
+        ('sh_pos.x = (sh_target << 16) - Q16(6) / 10; sh_pos.v = 0; sh_drop.x = sh_drop.v = 0; sh_nudge = 0; sh_loading = 0; chips_layout();',
+         'sh_pos.x = sh_target << 16; sh_pos.v = 0; sh_drop.x = sh_drop.v = 0; sh_in_sc.x = 236 << 16; sh_in_sc.v = 0; sh_in_rot.x = -Q16(1) / 18; sh_in_rot.v = 0; sh_nudge = 0; sh_loading = 0; chips_layout();'),
+        ('sh_pos.x = sh_target << 16; sh_pos.v = 0; sh_drop.x = Q16(1); sh_drop.v = 0; sh_drop_dir = dir;',
+         'sh_pos.x = sh_target << 16; sh_pos.v = 0; sh_drop.x = 0; sh_drop.v = 0; sh_in_sc.x = 240 << 16; sh_in_sc.v = 0; sh_in_rot.x = -Q16(1) / 20; sh_in_rot.v = 0; sh_drop_dir = dir;'),
+        ('L.scroll_to = fresh ? 0 : f->scroll; if (L.n) list_show(L.sel, 1);',
+         'L.scroll_to = fresh ? 0 : f->scroll; if (L.n) list_show(L.sel, 1); if (fresh && (f->scr == SC_PAGE || f->scr == SC_LUT)) { L.scroll.x = (L.scroll_to - 22) << 16; L.scroll.v = 0; } if (!fresh && f->scr == SC_HOME && cfg.look) { home_spin.x = -Q16(1) / 16; home_spin.v = 0; }'),
     ]
     for old, new in changes:
         menu = edit(menu, old, new)
@@ -232,6 +287,12 @@ static union {
               "void ui_hints(const hint *h, int n)\n{\n    int hy0, hy1; if (!g_rows(&hy0, &hy1) || hy1 <= HINTS_Y - 6) return;\n    int base = HINTS_Y + 23, need = 0;")
     ui = edit(ui, "void ui_topbar(const char *title, int back, int slim, const char *pill, int pressed_id, int peek)\n{\n    int by = slim ? 4 : 10, bh = slim ? 40 : 44, x0 = 24;",
               "void ui_topbar(const char *title, int back, int slim, const char *pill, int pressed_id, int peek)\n{\n    int ty0, ty1; if (!g_rows(&ty0, &ty1) || ty0 >= 64) return;\n    int by = slim ? 4 : 10, bh = slim ? 40 : 44, x0 = 24;")
+    ui = edit(ui, 'void ui_toast_show(const char *m, u32 ms, u32 now) { int i = 0; while (m[i] && i < 78) { toast[i] = m[i]; i++; } toast[i] = 0; toast_t0 = now; toast_len = ms < 900 ? 900 : ms; }',
+              'void ui_toast_show(const char *m, u32 ms, u32 now) { if (!ms || !m || !m[0]) { toast[0] = 0; return; } int i = 0; while (m[i] && i < 78) { toast[i] = m[i]; i++; } toast[i] = 0; toast_t0 = now; toast_len = ms < 350 ? 350 : ms; }')
+    ui = edit(ui, 'int in = ease_out(clamp12((int)t, 180)), out = clamp12((int)(toast_len - t), 300), k = in * out >> 12, a = k * 255 >> 12;',
+              'int in = ease_out(clamp12((int)t, 90)), out = clamp12((int)(toast_len - t), 140), k = in * out >> 12, a = k * 255 >> 12;')
+    ui = edit(ui, 'void ui_press_fill(int x, int y, int w, int h, int r) { g_rrect(x, y, w, h, r, ALPHA(ui_gray(200), 40)); }',
+              'void ui_press_fill(int x, int y, int w, int h, int r) { g_rrect(x, y, w, h, r, ALPHA(ui_gray(200), 18)); }')
     (output / "ui_g100d_generated.c").write_text(ui, encoding="utf8")
 
     # Generate RLE-icon + fast-blend/rrect/hash gfx.c without modifying upstream nova-main/developer/src/gfx.c

@@ -894,10 +894,12 @@ void s9_tick(u32 t)
     if (cache_sub < 0) need_cache();
     int pp = PAGE * pitch2() / 2, r = sel_row();
     int bar_goal = (row_top(r % PAGE) + (r / PAGE) * pp) << 16;
-    int m1 = spring_step(&sp_bar, bar_goal, dt, 900, 100);
-    int m2 = (tc.down && tc.drag && tc.zone == 1) ? 1 : spring_step(&sp_scroll, scroll_to << 16, dt, 520, 100);
-    if (!(tc.down && tc.drag) && scroll_to != (r / PAGE) * pp) scroll_to = (r / PAGE) * pp;
-    anim = m1 | m2 | tc.down | (opt_item >= 0) | (refresh_at != 0) | (ov && now - (u32)ov_t0 < 160) | (toast_msg && now - toast_t0 < toast_ms + 50);
+    int m1 = spring_step(&sp_bar, bar_goal, dt, 1150, 100);
+    int m2 = 0;
+    if (tc.down && tc.drag && tc.zone == 1) { m2 = 1; }
+    else if (sp_scroll.x != (scroll_to << 16) || sp_scroll.v != 0) { sp_scroll.x = scroll_to << 16; sp_scroll.v = 0; }
+    if (!(tc.down && tc.drag) && scroll_to != (r / PAGE) * pp) { scroll_to = (r / PAGE) * pp; sp_scroll.x = scroll_to << 16; sp_scroll.v = 0; }
+    anim = m1 | m2 | tc.down | (opt_item >= 0) | (refresh_at != 0) | (toast_msg && now - toast_t0 < toast_ms + 50);
     if (toast_msg && now - toast_t0 > toast_ms) toast_msg = 0;
 }
 int s9_animating(void) { return s_open && !deleg && anim; }
@@ -1045,7 +1047,7 @@ static void draw_popup(void)
 {
     int p2 = pitch2(), ph = p2 / 2, n = ov == OV_NUM ? 3 : (ov_n > 8 ? 8 : ov_n);
     int h = n * ph + 16, top = clampi(row_top(ov_row) - 2, 46, list_bottom() - 4 - h);
-    int e = ease_in((int)now - ov_t0, 120), dx = (4096 - e) * 24 / 4096;
+    int dx = 0; (void)ease_in;
     g_dim(0, 0, 720, 480, 44);
     int x0 = (ov == OV_NUM ? POP_X0 : pop_x0) + dx, w = POP_X1 - (ov == OV_NUM ? POP_X0 : pop_x0);
     if (!band_hit(top, top + h)) return;

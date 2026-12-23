@@ -244,13 +244,22 @@ static void nova_sleep(u32 ms)
                 g_ticks_ms += r_ms;''', '''                g100d_hw_sync_ticks();
                 now = g_ticks_ms;
                 menu_tick(now);
-                int sent = render_nova_front();
+                int sent = render_nova_front(!g_ui_dirty && !anim);
                 if (!g100d_hw_sync_ticks()) {
                     /* Fallback only when hw timer is absent (e.g. Unicorn emulator) */
                     u32 r_ms = (u32)sent * 2u;
                     if (r_ms > 40u) r_ms = 40u;
                     g_ticks_ms += r_ms;
                 }''')
+ edit('if (lut_bake_final(g_lut_tmp)) {', 'if (lut_bake_final(g_lut_tmp, (u8 *)scale_a)) {')
+ edit('g_ticks_ms - g_last_input >= 4000u;', 'g_ticks_ms - g_last_input >= 600u;')
+ edit('''            for (int k = 0; k < 10; k++) {
+                update_boot_chip_sprite();
+                nova_sleep(30);
+            }''', '''            for (int k = 0; k < 4; k++) {
+                update_boot_chip_sprite();
+                nova_sleep(25);
+            }''')
  edit('''static void osd_flush_rows(u32 fb, int y0, int h)
 {
     for (int y = y0; y < y0 + h; y++) {
@@ -267,6 +276,7 @@ static void nova_sleep(u32 ms)
     }
     __asm__ volatile("dsb sy" ::: "memory");
 }''')
+ edit('static int render_nova_front(void)', 'static int render_nova_front(int top_only)')
  edit('''    u32 *osd = (u32 *)front;
     int sent = 0;
     for (int y0 = 0, i = 0; y0 < SCR_H; y0 += BAND_H, i++) {
@@ -278,7 +288,7 @@ static void nova_sleep(u32 ms)
         s_band_hash[i] = hs;
         int dy0 = (y0 * 4) / 3;
         int dh  = (BAND_H * 4) / 3;
-        scale43_band(g_band_buf, BAND_H, osd, dy0, (int)G100D_OSD_STRIDE, phase_a.scale_row, phase_b.scale_row, 1);
+        scale43_band(g_band_buf, BAND_H, osd, dy0, (int)G100D_OSD_STRIDE, scale_a, scale_b, 1);
         osd_flush_rows(front, dy0, dh);
         sent++;
     }''', '''    u32 *osd = (u32 *)front;
@@ -291,10 +301,10 @@ static void nova_sleep(u32 ms)
         g_prewarm_only = 0;
         g_text_cut = saved_cut;
     }
-    int defer = s9_is_open();
-    int min_dy = G100D_SCR_H, max_dy = 0;
+    int defer = 0;
+    int max_y = (top_only && g_hash_valid && !s9_is_open()) ? 72 : SCR_H;
     int sent = 0;
-    for (int y0 = 0, i = 0; y0 < SCR_H; y0 += BAND_H, i++) {
+    for (int y0 = 0, i = 0; y0 < max_y; y0 += BAND_H, i++) {
         if (!g_state.menu_open) { g_hash_valid = 0; return sent; }
         g_band(g_band_buf, y0, BAND_H);
         menu_draw();
@@ -302,15 +312,10 @@ static void nova_sleep(u32 ms)
         if (g_hash_valid && s_band_hash[i] == hs) continue;
         s_band_hash[i] = hs;
         int dy0 = (y0 * 4) / 3;
-        int dh  = (BAND_H * 4) / 3;
-        scale43_band_osd_fast(g_band_buf, BAND_H, osd, dy0, (int)G100D_OSD_STRIDE, phase_a.scale_row, phase_b.scale_row, !defer);
-        if (defer) {
-            if (dy0 < min_dy) min_dy = dy0;
-            if (dy0 + dh > max_dy) max_dy = dy0 + dh;
-        }
+        scale43_band_osd_fast(g_band_buf, BAND_H, osd, dy0, (int)G100D_OSD_STRIDE, scale_a, scale_b, 1);
         sent++;
     }
-    if (defer && sent && max_dy > min_dy) osd_flush_rows(front, min_dy, max_dy - min_dy);''')
+    (void)defer;''')
  edit('''    char ctxt[80];
     int ck = feat_chip_text(ctxt);
     if (!ck) {
@@ -566,7 +571,7 @@ int p_file_write(const char *path, const void *src, u32 len)
             kbuf[3] |= g_replay_bits;
         }
     }''')
- edit('static g100d_phase_scratch phase_b;', 'static g100d_phase_scratch phase_b FAR;')
+ edit('static u32 scale_b[960];', 'static u32 scale_b[960] FAR;')
  edit('    ensure_disp_hook();\n\n    if (!p_recording()) jpeg_attach();', '''    ensure_disp_hook();
     if (!g_ui_hook_ok) {
         gd_ui_orig = (gd_disp_fn_t)0x04C37A8Bu;
@@ -639,9 +644,8 @@ int p_file_write(const char *path, const void *src, u32 len)
  body=body.replace('                g_wait_release = 1u;','                if (g_prev_held) g_wait_release = 1u;')
  body=body.replace('while (g_kq_tail != g_kq_head)', 'while (menu_is_open() && g_kq_tail != g_kq_head)')
  body=body.replace('            if (g_need_vis_sync) {','            if (menu_is_open() && g_need_vis_sync) {')
- body=body.replace('                int sent = render_nova_front();','                int sent = menu_is_open()?render_nova_front():0;')
+ body=body.replace('                int sent = render_nova_front(!g_ui_dirty && !anim);','                int sent = menu_is_open()?render_nova_front(!g_ui_dirty && !anim):0;')
  s=s[:i]+'        if (!gd_menu_step()) {\n            gd_disp_poll();\n'+s[j+len('        } else {\n'):]
- edit('            nova_sleep(25);', '            nova_sleep(25);')
  edit('''            if (g_need_vis_sync) {
                 g_need_vis_sync = 0u;
                 vis_reapply_lcd();

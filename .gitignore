@@ -3,6 +3,8 @@ __pycache__/
 .pytest_cache/
 developer/simulator/out/
 developer/simulator/zh_i18n_data.h
+developer/s9_bridge/arm/
+developer/s9_bridge/sim/out/
 
 # Never commit private signing material, key backups or firmware decryption keys.
 secrets/

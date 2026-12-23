@@ -3,9 +3,15 @@ import subprocess as sp,os,sys,re,json
 here=Path(__file__).resolve().parent
 os.chdir(here)
 d=here/'arm';d.mkdir(exist_ok=True)
-app=here.parent/'trial083/developer';sim=app/'simulator';up=here.parents[2]/'nova-main/developer/src';pc=here/'sim'
-tool='D:/unirtos-toolchain/gcc-arm-none-eabi-10.2.1/bin/arm-none-eabi-'
+app=here.parent;sim=app/'simulator';up=here.parents[2]/'nova-v100-src/developer/src';pc=here/'sim'
+tbin=here.parents[2]/'toolchain/mingw64/bin'
+os.environ['PATH']=str(tbin)+os.pathsep+os.environ.get('PATH','')
+tool=str(tbin/'arm-none-eabi-')
 cc=tool+'gcc.exe'
+sys.path.insert(0,str(pc))
+from ui_port_sources import generate
+(pc/'out').mkdir(exist_ok=True)
+generate(up,pc/'out')
 def read(p):return p.read_text(encoding='utf8')
 def save(p,s):p.write_text(s,encoding='utf8');return p
 def make(name):
@@ -17,7 +23,10 @@ def make(name):
  flags=['-mcpu=cortex-a7','-mthumb','-Os','-ffreestanding','-nostdlib','-ffunction-sections','-fdata-sections','-fno-builtin','-fno-exceptions','-DCUBE_HOST','-fstack-usage']
  if not full:flags+=['-DNOVA_NO_S9']
  for folder in [out,here,app/'src',pc,pc/'out',sim,sim/'out',up]:flags+=['-I',str(folder)]
- def run(args):return sp.check_output([cc,*args],text=True)
+ def run(args):
+  r=sp.run([cc,*args],text=True,capture_output=True)
+  if r.returncode:sys.exit(f"CMD: {' '.join(args[-3:])}\n{r.stderr}")
+  return r.stdout
  srcs=[app/'src/entry.S',pc/'out/gfx_g100d_generated.c',pc/'out/ui_g100d_generated.c',pc/'menu_g100d_port.c',pc/'out/can_g100d_generated.c',up/'filmdb.c',up/'looks.c',pc/'out/assets.c',up/'lutc.c',up/'lut3d.c',up/'cube.c',pc/'feat_g100d.c',pc/'pages_g100d.c',sim/'i18n_g100d.c',app/'src/plat_g100d.c']
  if name!='base':
   lang=read(sim/'i18n_g100d.c')
@@ -45,7 +54,7 @@ def make(name):
    srcs+=[here/'s9_std_stub.c']
   else:
    a=read(pc/'adapter.c').split('void gd_next_mode')[0]
-   a=re.sub(r'int nm_language.*','',a).replace('#include <stdio.h>','static int copystr(char*b,int n,const char*f,const char*s){int i=0;while(i+1<n&&s[i]){b[i]=s[i];i++;}if(n)b[i]=0;return i;}').replace('snprintf(','copystr(')
+   a=re.sub(r'int nm_language.*','',a).replace('#include <stdio.h>','static int copystr(char*b,int n,const char*f,const char*s){int i=0;while(i+1<n&&s[i]){b[i]=s[i];i++;}if(n)b[i]=0;return i;}').replace('#include <string.h>','extern void *memset(void*,int,unsigned);extern void *memcpy(void*,const void*,unsigned);').replace('snprintf(','copystr(')
    a=a.replace('static int lvf;', 'static volatile int lvf;').replace('broken,mode=1;','broken;static volatile int mode=1;')
    s=read(pc/'s9_g100d.c').split('/* build 3 test hooks')[0]
    s=s.replace('int s9_enabled, s9_guide = 1','int s9_enabled=1, s9_guide = 0')
@@ -100,4 +109,6 @@ def make(name):
   report['scratch']=sy['__cache_end']-sy['__cache_start']
   report['image_free_after_scratch']=sy['__bss_start']-sy['__cache_end']
  print(report,flush=True);emit('result.json',json.dumps(report))
+ if tag=='layout':
+  sp.check_call([tool+'objcopy.exe','-O','binary',str(out/(tag+'.elf')),str(out/'G100DLDR.BIN')])
 for name in sys.argv[1:]:make(name)

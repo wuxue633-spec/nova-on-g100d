@@ -23,7 +23,7 @@ def reduce(a,s,assets,out,pc,name):
  assets=assets.replace(blob,','.join(map(str,dst)))
  assets=re.sub(r'const font F_S9L=.*?;',r'const font F_S9L={0};',assets)
  print('S9 blob',len(src),'->',len(dst))
- header=Path('../../../nova-main/developer/src/natmenu.h').read_text()
+ header=(pc.parents[3]/'nova-v100-src/developer/src/natmenu.h').read_text()
  i=header.index('u16 id;');j=header.index('} nm_item;',i)
  header=header[:i]+'''u16 id,val_first;u8 kind,cls,get_mode,val_count,page_idx[2];
  '''+header[j:]

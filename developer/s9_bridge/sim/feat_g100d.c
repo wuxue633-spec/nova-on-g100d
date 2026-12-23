@@ -1248,12 +1248,12 @@ void g100d_cfg_begin(void)
 }
 void feat_autosave_tick(u32 now, int open)
 {
-    if (!as_init || !nova_running() || now - as_check_t < 500) return;
+    if (!as_init || !nova_running() || now - as_check_t < 200) return;
     as_check_t = now;
     u32 h = fnv(nova_scratch, cfg_serialize(nova_scratch));
     if (h != as_seen) { as_seen = h; as_change_t = now; as_failed = 0; }
     if (h == as_written && !as_force) { as_failed = 0; return; }
-    if (open || (!as_force && now - as_change_t < 2000)) return;
+    if (open || (!as_force && now - as_change_t < 400)) return;
     if (as_failed && now - as_retry < 15000) return;
     if (!cfg_write_safe_now(open)) { cfg_stats[3]++; return; }
     as_retry = now;
