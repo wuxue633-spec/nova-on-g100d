@@ -4,10 +4,12 @@
 
 ## 本分支改动（v0.908-fluid-ui）
 
+> ✅ **真机验证**：本分支 BIN 已在作者 DC-G100D（V1.5, Flash 模式）真机验证可正常进入 NOVA。换入前请备份能用的 `G100DLDR.BIN` 与 `NOVA.CFG`；开机进原厂界面时删掉 SD 根目录 `NOVA.RUN` 后拔电池重启，仍不行就换回备份。下文「v0.908 Preview has been tested on hardware」指的是上游原版。
+
 - **稳定性**：修复「LUMIX 格调」STD 死机（look_get 越界）；消除缓存行横条花纹；配置落盘从 ~4.5s 缩短至 ~0.6–0.8s（保留原子双写门禁）。
 - **渲染与动效**：45 行大条带 + 四分块脏区间局部缩放，整页 ~90ms → ~20–25ms；自适应 60fps 帧控与局部微动效（分类药丸跟随、单罐 3D 旋转入场、收藏脉冲等），可随时按键打断。
 - **UI**：胶片架重构为左侧分类栏 + 中央单罐界面，★ 收藏悬浮键；自定义 LUT 中文别名（`a:\LUTS\NAMES.TXT`）；内置筑紫 A 丸中文字库，零 SD I/O。
-- **构建**：`G100DLDR.BIN` 408,616 B，SHA-256 `28D7B98A4DE0BC5853EBF1EAC358C60C8F9295838DED8751F7D59F0520F1FDA2`。预编译文件在 `dist/firmware-v0.908-fluid-ui/`，RAM/Flash 安装包见 Release 附件。
+- **构建**：`G100DLDR.BIN` 408,616 B，SHA-256 `28D7B98A4DE0BC5853EBF1EAC358C60C8F9295838DED8751F7D59F0520F1FDA2`。预编译文件在 `dist/firmware-v0.908-fluid-ui/`，RAM/Flash 安装包见 Release 附件。自行重新构建时若本机没有筑紫 A 丸字体，`gen_zh_font.py` 会回退到微软雅黑等字体，生成的字形与本 Release 的 BIN 略有不同，属正常现象。
 
 以下为上游 v0.908 原版说明：
 
