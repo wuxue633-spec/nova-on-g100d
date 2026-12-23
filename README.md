@@ -3,6 +3,56 @@
 <a id="english"></a>
 
 > **NOVA-on-G100D is an independent port of [frxncyyy/nova](https://github.com/frxncyyy/nova) to the Panasonic LUMIX DC-G100D.**
+>
+> **🙏 Acknowledgements / 致谢**
+> - Special thanks to **[SodaPromise/nova-on-g100d](https://github.com/SodaPromise/nova-on-g100d)** for the DC-G100D (MC3231, V1.5) port, dual-route Flash/RAM installer, and V0.91 updates.
+> - Special thanks to **[frxncyyy/nova](https://github.com/frxncyyy/nova)** for creating the original NOVA camera firmware architecture, film canisters, LUT engine, and UI design.
+>
+> ---
+>
+> ## ✨ This Fork: `V0.91 Pure Fluid` (`feat/v091-pure-fluid-fix`)
+>
+> **本分支基于上游 V0.91 Preview 纯净底座（不含 `s9_bridge`），与之前的 `v0.908-fluid-ui`（单罐侧栏改版）明确区分：**
+> - 保留 **V0.91 原版 UI 布局（5 罐胶卷架）**，专注 **稳定性、零撕裂、渲染提速与流畅微动效**；
+> - 完整支持 **Flash 持久化模式** 与 **RAM 临时模式** 双路线（同一份 `G100DLDR.BIN` + `NOVALUTS.BIN`）。
+>
+> ### 与之前 `v0.908-fluid-ui` 及上游 V0.91 的区别
+> | 项目 | `v0.908-fluid-ui`（旧分支） | `v0.91-pure-fluid`（本分支） |
+> |---|---|---|
+> | 上游底座 | v0.908 | **V0.91 Preview 纯净底座（不含 `s9_bridge`）** |
+> | 胶片架 UI | 改版单罐 + 左侧分类栏 | **保留 V0.91 原版 5 罐胶卷架** |
+> | 半按快门秒退（S1） | 无 | **已包含（任意菜单半按快门秒退拍摄）** |
+> | 隐藏不稳定录像高码率 | 无 | **已包含（保留 10m/29:59 解除、4:3 OpenGate、0.1Hz 同步扫描）** |
+> | 秒重启卡死修复 | 不受 `s9_bridge` 影响 | **脱离 `s9_bridge`，根治 V0.91 关机秒开机卡死 Bug** |
+> | 关机残影优化 | 无 | **检测关机过渡态与热唤醒自动退出并恢复原厂取景缓冲** |
+>
+> ### 本版本修复内容
+> 1. **根治 V0.91 关机秒开机卡死 Bug**：绕开 `s9_bridge` 的 UI 主线程消息队列 Hook 与 EGL 阻塞交接机，回到纯净低风险底座，实机反复关机秒开机稳定不卡死。
+> 2. **修复纯净版 V0.91 中文乱码（花点）问题**：上游 V0.91 将 `gen_zh_font.py` 改为 Huffman 压缩流，纯净版 `gfx.c` 仅支持原生 4-bit RLE；已切换回 **4-bit RLE 筑紫 A 丸可变字重内嵌字库**（零 SD I/O，无需 `NOVAZH.BIN`）。
+> 3. **彻底消除 64 字节（16 px）横条花纹撕裂**：将帧尾批量刷缓存改为 `scale43_band_x()` 每 **4 输出行（≤16 KiB < 32 KiB L1 D-cache）即时 `dcache_clean()`**。
+> 4. **消除胶卷架全屏横移 / 飞入撕裂**：取消单缓冲下易撕裂的多帧全屏横移拖动与跨屏飞入，改为干脆单帧切位 + 原地轻量 3D 聚焦入场。
+> 5. **修复在 NOVA 界面关机后下次开机闪现 NOVA 主页**：在低优先级后台任务 `nova_task` 中检测系统关机/休眠过渡态（`0x06A41D94 == 6`）及热唤醒残留（`task_alive()`）时自动退出菜单并拷回原厂取景缓冲。
+> 6. **缩短卸载胶片 / 恢复格调提示时长**：将 `Film unloaded: camera style` / `Loaded` / `Look off` / `LUT off` 提示从 `1500/1200 ms` 缩短至 **`450 ms`**，切卷立即清除旧提示。
+>
+> ### 本版本性能与动画优化
+> 1. **渲染提速**：`BAND_H` 由 `12` 提升至 **`15`**（`40 → 32` 条带，完整保留 5 罐缓存池，`FARPOOL` 余 `1.6 KiB`）；`gfx.c`、`can.c` 与 `scale43_band_x()` 独立启用 **`-O2`**；增加纯色快路径、相邻行水平缩放复用（省 25% 缩放）与无分支 `s43_to_osd()`。
+> 2. **四分块水平脏区间局部缩放**：每条带细分为 4 个 180 px 水平瓦片（对应 240 输出 px = 960 B = 15 条 64 B 缓存行），只缩放和刷写变化瓦片。
+> 3. **流畅微动效与 60fps 自适应帧控**：去掉 `tr_on` 220 ms 全屏黑闪过场；加入原地 3D 聚焦弹入（`92% → 100%` + `-20° → 0°`）、二级列表 `+22 px` 轻盈上滑入场、返回主页胶片罐轻转；全面收紧列表、高亮条、开关滑块与弹窗弹簧参数。
+> 4. **省电与安全保护**：静止 1 秒保活仅刷顶栏前 4 条带（`top_only`）；录像启动（`p_recording()`）自动关闭菜单并释放原厂 OSD；关菜单后约 **0.6 秒安全快速落盘 `NOVA.CFG`**（保留全部录像/按键/触控/FNV-1a 原子双写门禁）；开机进度条由 `1.2 s` 缩短至 `~0.4 s`（也可在「界面设置 → 启动提示」完全关闭）。
+>
+> ### 双路线安装说明（Flash 模式 & RAM 模式通用）
+> 本分支发布的 [`dist/firmware-v0.91-pure-fluid/G100DLDR.BIN`](dist/firmware-v0.91-pure-fluid/G100DLDR.BIN) 是纯 SD 卡应用程序，**同时适配 Flash 持久化模式与 RAM 临时模式**：
+> - **Flash 模式（已刷入持久加载器）**：只需将 `G100DLDR.BIN` 覆盖复制到 SD 卡根目录（删除旧的 `NOVA.RUN`），保留卡内 `NOVALUTS.BIN`、`NOVA.CFG`、`NOVA.NEW` 即可，**无需重刷 Flash**。
+> - **RAM 模式（未改写 Flash，拔电池完全恢复）**：按上游 [`docs/ram-mode.md`](docs/ram-mode.md) 流程准备 RAM 引导环境，并将 SD 卡根目录的 `G100DLDR.BIN` 替换为本版本（首次使用请同时放入 `NOVALUTS.BIN`）。
+> - **首次安装**：请先阅读上游 [`docs/installation-first-time.md`](docs/installation-first-time.md)，务必备份原卡与原厂固件。
+>
+> ### 校验信息（SHA-256）
+> | 文件 | 大小 | SHA-256 |
+> |---|---:|---|
+> | `dist/firmware-v0.91-pure-fluid/G100DLDR.BIN` | 408,428 B (398.9 KiB) | `0a3ac85b211d88a7f1b9a9b2ce5fa68c0324bcfd32b5b0895509be18f6c79da7` |
+> | `dist/firmware-v0.91-pure-fluid/NOVALUTS.BIN` | 721,120 B (704.2 KiB) | `bd14acf9eec5be24b6e6ba1f49c0d7b253ea66fe0b229aa640fe01d9875343a8` |
+>
+> ---
 
 <p align="center">
   <picture>

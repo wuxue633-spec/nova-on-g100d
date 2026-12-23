@@ -6,20 +6,16 @@ compatible with original NOVA gfx.c (i18n_glyph / tr).
 Writes zh_i18n_data.h next to this script.
 """
 import os
-from asset_pack import compact, glyph_stream
+import struct
 from PIL import Image, ImageDraw, ImageFont
 
-OUT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "zh_i18n_data.h")
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT_PATH = os.path.join(HERE, "zh_i18n_data.h")
+BIN_OUT_PATH = os.path.join(HERE, "out", "NOVAZH.BIN")
 
 # Careful Simplified Chinese translations:
 # Keep NOVA, ISO, C-41, E-6, ECN-2, LUT, Live LUT, film stock names, and brand names in original English typography!
 TRANSLATIONS = {
-    "200M ALL-I (MP4)": "200M 帧内 (MP4)",
-    "4K 200M needs Open Gate off": "4K 200M 需关闭 Open Gate",
-    "Video settings could not be applied": "无法应用录像设置",
-    "200M ALL-I uses standard FHD MP4 modes. Other options raise stock FHD bitrate.": "200M 帧内档用于标准 FHD MP4，其余选项提高原厂 FHD 码率。",
-    "200 Mbps is experimental for 16:9 4K. This setting resets at start-up.": "200 Mbps 为 16:9 4K 实验档，重启恢复默认。",
-
     # Navigation & Home
     "Back": "返回",
     "MENU": "菜单",
@@ -77,7 +73,7 @@ TRANSLATIONS = {
     "SLIDE": "彩色反转",
     "B&W": "黑白胶片",
     "CINE": "电影胶片",
-    "LUMIX": "LUMIX 格调",
+    "LUMIX": "LUMIX",
     "CREATIVE": "创意风格",
     "Colour": "彩色负片",
     "Slide": "彩色反转",
@@ -300,6 +296,21 @@ TRANSLATIONS.update({
     "Unload": "卸载胶片", "Load film": "加载胶片", "Use camera": "使用相机格调",
     "IN CAMERA": "已加载", "ON THE SHELF": "未加载",
     "RECENT": "最近使用",
+    "FAV": "收藏",
+    "Favourites": "收藏",
+    "Favourite": "收藏",
+    "Added to favourites": "已加入收藏",
+    "Removed from favourites": "已移出收藏",
+    "No favourites yet": "暂无收藏，按 PLAY 添加",
+    "SB_FAV": "收藏",
+    "SB_COL": "负片",
+    "SB_SLD": "反转片",
+    "SB_BW": "黑白",
+    "SB_CIN": "电影",
+    "SB_LMX": "LUMIX",
+    "SB_CRT": "创意",
+    "SB_CRD": "自定",
+    "Load short": "载入",
     "PROCESS": "工艺", "TYPE": "类型",
     "TONE": "影调", "VS CAMERA": "对比相机",
     "CHARACTER": "胶片特性", "CHART": "色彩预览",
@@ -450,12 +461,14 @@ def find_cjk_font(prefer_bold=False):
         return override
     candidates = (
         [
+            os.path.join(HERE, "..", "..", "..", "fonts", "font", "font.ttf"),
             r"C:\Windows\Fonts\HarmonyOS_Sans_SC_Bold.ttf",
             r"C:\Windows\Fonts\HarmonyOS_Sans_SC_Medium.ttf",
             r"C:\Windows\Fonts\msyhbd.ttc",
         ]
         if prefer_bold
         else [
+            os.path.join(HERE, "..", "..", "..", "fonts", "font", "font.ttf"),
             r"C:\Windows\Fonts\HarmonyOS_Sans_SC_Medium.ttf",
             r"C:\Windows\Fonts\HarmonyOS_Sans_SC_Regular.ttf",
             r"C:\Windows\Fonts\msyh.ttc",
@@ -479,8 +492,15 @@ def quantize_crisp_4bit(p: int) -> int:
     v = int(round((t ** 0.85) * 15.0))
     return 1 if v < 1 else (15 if v > 15 else v)
 
-def render_pack(font_path, px_size, line_h, baseline, codepoints):
+def render_pack(font_path, px_size, line_h, baseline, codepoints, weight=None):
     font = ImageFont.truetype(font_path, px_size)
+    if weight is not None:
+        try:
+            axes = font.get_variation_axes()
+            if axes and any(a.get("name") == b"Weight" for a in axes):
+                font.set_variation_by_axes([weight])
+        except Exception:
+            pass
     cps = []
     glyphs = []
     blob = bytearray()
@@ -504,8 +524,11 @@ def render_pack(font_path, px_size, line_h, baseline, codepoints):
         gw, gh = crop.size
         if gw > 48 or gh > 48:
             continue
-        px4 = [quantize_crisp_4bit(p) for p in crop.getdata()]
+        raw_px = crop.get_flattened_data() if hasattr(crop, "get_flattened_data") else crop.getdata()
+        px4 = [quantize_crisp_4bit(p) for p in raw_px]
         rle = encode_rle4(px4)
+        if len(rle) > 256:
+            raise ValueError(f"Glyph U+{cp:04X} RLE too large: {len(rle)} B")
         off = len(blob)
         blob.extend(rle)
         bx = x0 + (cx0 - 2)
@@ -516,7 +539,7 @@ def render_pack(font_path, px_size, line_h, baseline, codepoints):
         bx = max(-128, min(127, bx))
         by = max(-128, min(127, by))
         cps.append(cp)
-        glyphs.append((off, bx, by, gw, gh, adv16))
+        glyphs.append((off, len(rle), bx, by, gw, gh, adv16))
     return cps, glyphs, bytes(blob)
 
 def main():
@@ -524,7 +547,6 @@ def main():
     # - sm (13px): ALL characters (help lines, subtitles, small labels, and fallback)
     # - md (18px): ONLY characters used in short UI labels/titles/choices (len <= 16 chars)
     #   Zero visual loss because long help text only ever uses F_SMALL/F_SM/F_XS!
-    TRANSLATIONS.update({'Image Quality': '图像质量', 'Focus': '聚焦', 'Flash': '闪光', 'Others (Photo)': '其他（照片）', 'Image Format': '影像格式', 'Audio': '音频', 'Others (Video)': '其他（视频）', 'Focus/Shutter': '对焦/释放快门', 'Operation': '操作', 'Monitor / Display (Photo)': '显示（照片）', 'Monitor / Display (Video)': '显示（视频）', 'Lens / Others': '镜头/其他', 'Card/File': '存储卡与文件', 'Monitor / Display': '显示', 'IN/OUT': '输入与输出', 'Setting': '设置', 'Others': '其他', 'Playback Mode': '回放模式', 'Process Image': '图像处理', 'Add/Delete Info.': '添加与删除信息', 'Edit Image': '编辑图像', 'Menu style': '菜单样式', 'S9 menu guide line': 'S9菜单操作提示', 'S9 selection colour': 'S9选中颜色', 'Yellow (S9)': '黄色 (S9)', 'Amber': '琥珀色', 'Pending': '待保存', 'Edit My Menu': '编辑我的菜单', 'Page 1': '第1页', 'Page 2': '第2页', 'Page 3': '第3页', 'Add': '增加', 'Sorting': '排序', 'Delete': '删除', 'Display from My Menu': '从我的菜单显示', 'Film Simulation': '胶片模拟', 'Real Time LUT': '实时 LUT', 'Exposure & Focus': '曝光与对焦', 'My Menu is empty': '我的菜单为空', 'Registered in My Menu': '已加入我的菜单', 'Already registered': '已添加', 'Delete Item': '删除项目', 'Delete All': '全部删除', 'Video': '视频', 'No menu registered': '未登记菜单', 'No items': '没有项目', 'This item cannot be registered': '无法登记此项', 'My Menu is full (23 items)': '我的菜单已满（23项）', 'Order changed': '已更改顺序', 'Nothing to sort': '没有可排序的项目', 'Delete this menu item?': '删除此菜单项？', 'Delete all My Menu items?': '删除全部收藏？', 'Add to My Menu': '增加到我的菜单', 'Select item': '选择项目', 'Drop here': '移至此处', 'Not available while recording': '录制期间不可用', 'This item cannot be set in the current mode': '当前模式下无法设置', 'This function is not available': '此功能不可用', 'Not available yet': '暂不可用', 'Help': '帮助', 'Register': '登记', 'Enter': '进入', 'Set': '设置', 'Yes': '是', 'No': '否', 'Off': '关', 'ON': '开', 'OFF': '关', 'Tools': '工具', 'Overlays': '叠加显示', 'Interface': '界面', 'Strength': '强度', 'Film variant': '胶片版本', 'Film WB': '胶片白平衡', 'WB warmth': '白平衡暖度', 'WB tint': '白平衡色调', 'Tone tuner': '色调微调', 'Colour mixer': '色彩混合器', 'Grain (photos)': '颗粒（照片）', 'Frame guide': '画幅辅助线', 'Outside the frame': '画幅外遮罩', 'Safe area': '安全区域', 'NOVA settings': 'NOVA 设置', 'Reset NOVA settings': '重设 NOVA 设置', 'NOVA version': 'NOVA 版本', 'Camera model': '相机型号', 'Firmware': '固件版本', 'Shutter count': '快门次数', 'Power count': '开机次数', 'Port by': '移植作者', 'Based on NOVA by': '原版作者', 'Remove 10m / 29:59 limit': '解除录制时长限制', 'FHD bitrate boost': 'FHD 码率提升', '4K bitrate (experimental)': '4K 码率（实验）', 'Open gate': 'OpenGate', 'Synchro Scan (0.1Hz)': '同步扫描（0.1Hz）', 'Frequency': '频率', 'Accent colour': '强调色', 'Open NOVA with': '打开 NOVA 的方式', 'Status chip in live view': '取景状态提示', 'Start-up indicator': '启动提示', 'Touch control': '触摸控制', 'Film default': '胶片默认', 'Film stocks and looks on a shelf:\\nload one, then fine-tune it': '从胶片架选择胶片，\\n然后微调。', "Apply a 3D LUT in the camera's\\nown colour stage": '应用实时 LUT。', '4:3 OpenGate': '4:3 OpenGate'})
     sm_chars = set("简体中文")
     md_chars = set("简体中文")
     for en, zh in TRANSLATIONS.items():
@@ -538,10 +560,8 @@ def main():
         for ch in zh:
             if ord(ch) >= 0x100:
                 sm_chars.add(ch)
-    TRANSLATIONS.update({'Image Quality':'画质','ON':'ON','OFF':'OFF','AUTO':'AUTO','HIGH':'HIGH','STANDARD':'STANDARD','LOW':'LOW','CUSTOM':'CUSTOM','PIP':'PIP','FULL':'FULL','PRESET':'PRESET'})
     all_trans = dict(TRANSLATIONS)
     all_trans.update(FILM_DESCS)
-    md_chars.update('、上下世个中义书亮人仅从仪件优传伸位低余作保信修倍倒值偿储像先光克入全关内准减出分切列删别制削前剩剪割功加动助化区半单南印厂原及发取变口号合同名后否启和唤器噪回围图圈场坐垂型域增声处复多夜大央头夹始子字存定实宽寸对射小尺屏展峰帘帧平幻序度延开式张弧弱强录彩影循心快态恢息感慢成我或所手扩批抖护拍拟拨择括持指按换排接摄摸操放效敏数整文斑新方旋无日时明映是显景智曝更最有期本机果查标样格框模步比水测济消清滑滤演灯灵点烁焦照片版牙率环理用电画界的监盘直相看眼码确示秒移程稳空突第等类精素红级纹线组细终经绕络续维编网置聚能脑自色节范菜蓝行补裁见视览触言计认记设识详语说调质踪转辅辑输辨返远连迟追送选速配醒释重量钟钮锁镜门闪闭间防阴降限除静面音页预频题风饰高麦（）')
     sm_cps = sorted(ord(c) for c in sm_chars)
     md_cps = sorted(ord(c) for c in md_chars)
     print(f"Translations: {len(all_trans)}, sm glyphs: {len(sm_cps)}, md glyphs: {len(md_cps)}")
@@ -552,8 +572,8 @@ def main():
 
     # 2 compact crisp tiers (after 4:3 scale to 960x640 -> ~19px and ~24px!):
     packs = [
-        ("sm", font_sm, 14, 18, 14, sm_cps),
-        ("md", font_md, 18, 25, 20, md_cps),
+        ("sm", font_sm, 14, 18, 14, sm_cps, 450),
+        ("md", font_md, 18, 25, 20, md_cps, 650),
     ]
 
     # Build sorted FNV-1a table + string pool
@@ -588,76 +608,33 @@ def main():
             f.write("    " + ",".join(f"0x{b:02x}" for b in chunk) + ",\n")
         f.write("};\n\n")
 
-        for name, fpath, px, lh, bl, cps_in in packs:
-            cps, glyphs, blob = render_pack(fpath, px, lh, bl, cps_in)
-            pieces = [glyph_stream(blob, off, w*h) for off, _, _, w, h, _ in glyphs]
-            original_size = len(blob)
-
-            # Each glyph starts at a byte boundary. A leaf is 256 + RLE token.
-            from collections import Counter
-            import heapq
-            q=[(n,256+b) for b,n in Counter(b''.join(pieces)).items()]
-            heapq.heapify(q)
-            tree=[]
-            while len(q)>1:
-                n,l=heapq.heappop(q)
-                m,r=heapq.heappop(q)
-                heapq.heappush(q,(n+m,len(tree)//2))
-                tree.extend([l,r])
-            codes={}
-            def visit(i,code):
-                if i>=256:
-                    codes[i-256]=code
-                    return
-                for bit in (0,1): visit(tree[2*i+bit],code+str(bit))
-            root=q[0][1]
-            visit(root,'')
-            f.write(f'static const u16 zh_{name}_tree[] = {{'+','.join(map(str,tree))+'};\n')
-            blob=bytearray()
-            offsets={}
-            for piece in pieces:
-                if piece in offsets: continue
-                offsets[piece]=len(blob)
-                bits=''.join(codes[b] for b in piece)
-                bits+='0'*(-len(bits)%8)
-                blob.extend(int(bits[i:i+8],2) for i in range(0,len(bits),8))
-            for g,piece in zip(glyphs,pieces):
-                assert len(piece)<=g[3]*g[4]<=384
-                bit=8*offsets[piece]
-                for expected in piece:
-                    i=root
-                    while i<256:
-                        i=tree[2*i+((blob[bit//8]>>(7-bit%8))&1)]
-                        bit+=1
-                    assert i==256+expected
-
-            glyphs = [(offsets[piece], *g[1:]) for g, piece in zip(glyphs, pieces)]
-            print(f"Verified {len(pieces)} CJK glyph streams: {original_size} -> {len(blob)} B")
-            total_blob += len(blob) + len(cps) * 2 + len(glyphs) * 3 + len(set(g[1:] for g in glyphs)) * 12
+        for name, fpath, px, lh, bl, cps_in, weight in packs:
+            cps, glyphs, blob = render_pack(fpath, px, lh, bl, cps_in, weight=weight)
+            # glyphs tuples: (off, rlen, bx, by, gw, gh, adv16)
+            metrics = list(dict.fromkeys(g[2:] for g in glyphs))
+            assert len(metrics) <= 256 and len(blob) <= 65535
+            total_blob += len(blob) + len(cps) * 2 + len(glyphs) * 3 + len(metrics) * 12
             f.write(f"#define ZH_{name.upper()}_N {len(cps)}\n")
             f.write(f"static const u16 zh_{name}_cp[{len(cps)}] = {{\n")
             for i in range(0, len(cps), 12):
                 f.write("    " + ",".join(f"0x{c:04x}" for c in cps[i:i+12]) + ",\n")
             f.write("};\n")
-            # Preserve exact RLE pixels. Share identical bearings, dimensions and advances.
-            metrics = list(dict.fromkeys(g[1:] for g in glyphs))
-            assert len(metrics) <= 256 and len(blob) <= 65535
             f.write(f"static const glyph zh_{name}_metrics[] = {{\n")
             for bx, by, gw, gh, adv16 in metrics:
                 f.write(f"    {{ 0u, {bx}, {by}, {gw}, {gh}, {adv16} }},\n")
             f.write("};\n")
-            for typ,key,values in [("u16","offset",[g[0] for g in glyphs]),
-                                   ("u8","index",[metrics.index(g[1:]) for g in glyphs])]:
+            for typ, key, values in [("u16", "offset", [g[0] for g in glyphs]),
+                                     ("u8", "index", [metrics.index(g[2:]) for g in glyphs])]:
                 f.write(f"static const {typ} zh_{name}_{key}[] = {{\n")
-                for i in range(0,len(values),16):
-                    f.write("    "+",".join(map(str, values[i:i+16]))+",\n")
+                for i in range(0, len(values), 16):
+                    f.write("    " + ",".join(map(str, values[i:i+16])) + ",\n")
                 f.write("};\n")
             f.write(f"static const u8 zh_{name}_blob[{len(blob)}] = {{\n")
             for i in range(0, len(blob), 20):
                 chunk = blob[i:i+20]
                 f.write("    " + ",".join(f"0x{b:02x}" for b in chunk) + ",\n")
             f.write("};\n\n")
-            print(f"Pack {name} ({px}px): {len(cps)} glyphs, blob={len(blob)} B")
+            print(f"Pack {name} ({px}px, w={weight}): {len(cps)} glyphs, blob={len(blob)} B")
 
     print(f"Generated {OUT_PATH}: pool={len(pool)} B, total glyph packs={total_blob} B (~{(len(pool)+total_blob)/1024:.1f} KiB)")
 

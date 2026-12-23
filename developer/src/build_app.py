@@ -77,7 +77,8 @@ def build_arm():
     for src in c_srcs:
         base = os.path.splitext(os.path.basename(src))[0]
         obj = os.path.join(OUT_DIR, f"{base}.o")
-        run([ARM_GCC] + cflags + ["-c", src, "-o", obj])
+        extra = ["-O2"] if base in ("gfx", "can") else []
+        run([ARM_GCC] + cflags + extra + ["-c", src, "-o", obj])
         objs.append(obj)
 
     elf = os.path.join(OUT_DIR, "g100dldr_v9.elf")

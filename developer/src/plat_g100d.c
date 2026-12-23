@@ -72,7 +72,7 @@ void *p_memset(void *d, int c, u32 n) { return memset(d, c, n); }
 #define G100D_STATE_MAGIC 0x41564F4Eu /* 'NOVA' */
 #include "preview_version.h"
 #define DISP_HOLD_FRAMES  24u
-#define BAND_H            12
+#define BAND_H            15
 #define G100D_OSD_STRIDE  1024u       /* 0x1000 bytes = 1024 u32 words */
 #define G100D_SCR_W       960u
 #define G100D_SCR_H       640u
@@ -122,7 +122,12 @@ static u32 scale_b[960];
 static u8  g_nova_stack[12 * 1024] __attribute__((aligned(8)));       /* 12 KiB dedicated RTOS task stack */
 static g100d_ctsk_t g_ctsk;
 static u32 g_task_id;
-static u32 s_band_hash[SCR_H / BAND_H + 1];
+#define GKEY_SHUTTER_HALF 0x00000100u
+#define GKEY_SHUTTER_FULL 0x00000200u
+static volatile u32 g_shutter_exit;
+static char g_chip_prev[80];
+static int  g_chip_prev_k;
+static u32 s_tile_hash[SCR_H / BAND_H + 1][4] FAR;
 static u32 g_hash_front;
 static int g_hash_valid;
 static u16 g_packed_lut[2][LUT3D_PACKED_U16] __attribute__((aligned(64)));
@@ -548,7 +553,7 @@ int  nova_fs_ok(void)
 {
     return !g_state.menu_open && !g_need_restore_fb && !g_touch_down &&
            !g_hold_active && !p_recording() && get_lcd_fbs(0, 0, 0) &&
-           g_ticks_ms - g_last_input >= 4000u;
+           g_ticks_ms - g_last_input >= 600u;
 }
 u32  nova_card_events = 0;
 void ovl_tick(u32 now) { (void)now; }
@@ -631,14 +636,23 @@ static u32 map_gkey_to_nova(u32 g)
  * Runs inside dedicated low-priority RTOS background task `nova_task` (NEVER in ISP or EGL threads!).
  * While menu_open==1, disp_swap freezes `front` on scan-out so GPU NEVER touches `front`.
  */
-static void osd_flush_rows(u32 fb, int y0, int h)
+static __attribute__((optimize("O2"))) void band_tile_hashes(const u32 *buf, int bh, u32 out[4])
 {
-    for (int y = y0; y < y0 + h; y++) {
-        dcache_clean((void *)(fb + (u32)y * G100D_OSD_STRIDE * 4u), G100D_SCR_W * 4u);
+    u32 h0 = 0x811c9dc5u, h1 = h0, h2 = h0, h3 = h0;
+    for (int y = 0; y < bh; y++) {
+        const u32 *r = buf + y * SCR_W;
+        for (int x = 0; x < 180; x += 2) {
+            u32 a0 = r[x + 1], a1 = r[x + 181], a2 = r[x + 361], a3 = r[x + 541];
+            h0 = (h0 ^ (r[x]       ^ ((a0 << 7) | (a0 >> 25)))) * 0x01000193u;
+            h1 = (h1 ^ (r[x + 180] ^ ((a1 << 7) | (a1 >> 25)))) * 0x01000193u;
+            h2 = (h2 ^ (r[x + 360] ^ ((a2 << 7) | (a2 >> 25)))) * 0x01000193u;
+            h3 = (h3 ^ (r[x + 540] ^ ((a3 << 7) | (a3 >> 25)))) * 0x01000193u;
+        }
     }
+    out[0] = h0; out[1] = h1; out[2] = h2; out[3] = h3;
 }
 
-static int render_nova_front(void)
+static int render_nova_front(int top_only)
 {
     u32 front = 0u, back = 0u;
     if (!get_lcd_fbs(&front, &back, 0) || !front) return 0;
@@ -649,24 +663,32 @@ static int render_nova_front(void)
     if (front != g_hash_front) g_hash_valid = 0;
 
     u32 *osd = (u32 *)front;
-    int sent = 0;
-    for (int y0 = 0, i = 0; y0 < SCR_H; y0 += BAND_H, i++) {
-        if (!g_state.menu_open) { g_hash_valid = 0; return sent; }
+    int sent_tiles = 0;
+    int max_y = (top_only && g_hash_valid) ? (BAND_H * 4) : SCR_H;
+    for (int y0 = 0, i = 0; y0 < max_y; y0 += BAND_H, i++) {
+        if (!g_state.menu_open) { g_hash_valid = 0; return sent_tiles; }
         g_band(g_band_buf, y0, BAND_H);
         menu_draw();
-        u32 hs = g_band_hash();
-        if (g_hash_valid && s_band_hash[i] == hs) continue;
-        s_band_hash[i] = hs;
+        u32 th[4];
+        band_tile_hashes(g_band_buf, BAND_H, th);
         int dy0 = (y0 * 4) / 3;
-        int dh  = (BAND_H * 4) / 3;
-        scale43_band(g_band_buf, BAND_H, osd, dy0, (int)G100D_OSD_STRIDE, scale_a, scale_b, 1);
-        osd_flush_rows(front, dy0, dh);
-        sent++;
+        int t = 0;
+        while (t < 4) {
+            if (g_hash_valid && s_tile_hash[i][t] == th[t]) { t++; continue; }
+            int t0 = t;
+            while (t < 4 && (!g_hash_valid || s_tile_hash[i][t] != th[t])) {
+                s_tile_hash[i][t] = th[t];
+                t++;
+            }
+            /* Inline 4-row (<=16 KiB < 32 KiB L1 D-cache) dcache_clean fixes 64B cache-line stripes! */
+            scale43_band_x(g_band_buf, BAND_H, t0 * 180, t * 180, osd, dy0, (int)G100D_OSD_STRIDE, scale_a, scale_b, 1);
+            sent_tiles += (t - t0);
+        }
     }
     g_hash_front = front;
     g_hash_valid = 1;
     g_state.menu_renders++;
-    return sent;
+    return sent_tiles;
 }
 
 /* Double-buffered 260x32 chip slots inside unused g_lease_pool while !menu_open (ZERO extra RAM, ZERO race!) */
@@ -685,8 +707,19 @@ static void update_boot_chip_sprite(void)
     int ck = feat_chip_text(ctxt);
     if (!ck) {
         g_chip_ready = 0u;
+        g_chip_prev_k = 0;
         return;
     }
+    if (g_chip_ready && ck == g_chip_prev_k) {
+        int same = 1;
+        for (int i = 0; i < 80; i++) {
+            if (ctxt[i] != g_chip_prev[i]) { same = 0; break; }
+            if (!ctxt[i]) break;
+        }
+        if (same) return;
+    }
+    g_chip_prev_k = ck;
+    for (int i = 0; i < 80; i++) { g_chip_prev[i] = ctxt[i]; if (!ctxt[i]) break; }
     u32 nxt = g_chip_front ^ 1u;
     u32 *buf = chip_slot_ptr(nxt);
     g_target(buf, 0, 0, HUD_CHIP_W, HUD_CHIP_H, HUD_CHIP_W);
@@ -836,6 +869,15 @@ void key_scan_pre(u32 *kbuf)
     g_raw_keys = map_gkey_to_nova(held);
 
     if (g_state.menu_open) {
+        if (held & (GKEY_SHUTTER_HALF | GKEY_SHUTTER_FULL)) {
+            g_shutter_exit = 1u;
+            g_wait_release = 0u;
+            g_hold_active = 0u;
+            g_prev_held = held;
+            kbuf[1] = held & (GKEY_SHUTTER_HALF | GKEY_SHUTTER_FULL);
+            kbuf[3] = kbuf[3] & (GKEY_SHUTTER_HALF | GKEY_SHUTTER_FULL);
+            return;
+        }
         u32 edge = held & ~g_prev_held;
         g_prev_held = held;
         kbuf[1] = 0u;
@@ -975,9 +1017,9 @@ static void nova_task(u32 exinf)
                 g100d_restore_video();
             }
             if (s > 0) boot_progress(s);
-            for (int k = 0; k < 10; k++) {
+            for (int k = 0; k < 4; k++) {
                 update_boot_chip_sprite();
-                nova_sleep(30);
+                nova_sleep(25);
             }
         }
         boot_led(NB_RUNNING);
@@ -1015,6 +1057,20 @@ static void nova_task(u32 exinf)
             g_state.menu_opens++;
             g_need_vis_sync = 1u;
             g_ui_dirty = 1u;
+        }
+
+        if (g_shutter_exit || (g_state.menu_open && (p_recording() || *(volatile u32 *)0x06A41D94u == 6u))) {
+            g_shutter_exit = 0u;
+            if (menu_is_open()) menu_close();
+            g_state.menu_open = 0u;
+            g_kq_tail = g_kq_head;
+            g_tq_tail = g_tq_head;
+            can_lease(0);
+            g_hash_valid = 0;
+            g_need_restore_fb = 1u;
+            g_need_vis_sync = 1u;
+            nova_sleep(16);
+            continue;
         }
 
         if (g_state.menu_open) {
@@ -1064,26 +1120,35 @@ static void nova_task(u32 exinf)
 
             int anim = menu_animating();
             u32 now = g_ticks_ms;
-            if (g_ui_dirty || anim || (now - last_draw) >= 1000u) {
+            int keepalive = !g_ui_dirty && !anim && (now - last_draw) >= 1000u;
+            if (g_ui_dirty || anim || keepalive) {
                 if ((now - last_draw) >= 1000u) {
                     u8 mm = ((volatile const u8 *)G100D_RTC_BUF_RAM)[4];
                     if (mm != g_last_clk_min) g_last_clk_min = mm;
                 }
                 menu_tick(now);
-                int sent = render_nova_front();
-                /* Account for real render time (~1.5 ms/band) so spring physics stay snappy 1:1 real-time! */
-                u32 r_ms = ((u32)sent * 3u) >> 1;
-                if (r_ms > 45u) r_ms = 45u;
+                int sent = render_nova_front(keepalive);
+                /* Account for real render time (~0.47 ms/15-row dirty tile) so springs stay 1:1 real-time */
+                u32 r_ms = (sent > 0) ? (((u32)sent * 15u + 16u) >> 5) : 0u;
+                if (sent > 0 && r_ms == 0u) r_ms = 1u;
+                if (r_ms > 36u) r_ms = 36u;
                 g_ticks_ms += r_ms;
                 last_draw = g_ticks_ms;
                 g_ui_dirty = 0u;
                 anim = menu_animating();
+                if (g_ui_dirty || g_kq_tail != g_kq_head || g_tq_tail != g_tq_head) {
+                    nova_sleep(2);
+                } else if (anim) {
+                    nova_sleep(r_ms < 14u ? (15u - r_ms) : 2u);
+                } else {
+                    nova_sleep(4);
+                }
+                continue;
             }
-            /* Short yield (4ms) while animating or input pending for crisp 30-50 FPS response! */
-            if (anim || g_ui_dirty || g_kq_tail != g_kq_head || g_tq_tail != g_tq_head) {
-                nova_sleep(4);
+            if (g_ui_dirty || g_kq_tail != g_kq_head || g_tq_tail != g_tq_head) {
+                nova_sleep(2);
             } else {
-                nova_sleep(16);
+                nova_sleep(4);
             }
         } else {
             if (menu_is_open()) {
@@ -1134,6 +1199,7 @@ int g100d_main(u32 calls)
 
     if (task_alive()) {
         g_state.boot_calls = calls;
+        if (g_state.menu_open) g_shutter_exit = 1u;
         return (int)g_task_id;
     }
 

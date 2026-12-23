@@ -139,6 +139,64 @@ static int peek_film_step(int d)'''),
     ]
     for old, new in changes:
         menu = edit(menu, old, new)
+    # Pure animation & responsiveness tuning (no UI layout changes)
+    anim_changes = [
+        ('static spring sh_pos, sh_drop; static int sh_drop_dir;',
+         'static spring sh_pos, sh_drop, sh_in_sc, sh_in_rot; static int sh_drop_dir;'),
+        ('if (mid && leader_mid) p.leader = leader_mid;',
+         '''if (mid) {
+            int sc = clampi(sh_in_sc.x >> 16, 200, 264);
+            p.scale = p.scale * sc / 256;
+            p.rot += sh_in_rot.x;
+            p.floor_y += (256 - sc) / 4;
+            if (ABS(sh_in_rot.v) > 25000) p.fast = 1;
+        }
+        if (mid && leader_mid) p.leader = leader_mid;'''),
+        ('static void go_transition(void) { tr_on = 1; tr_t0 = now; }',
+         'static void go_transition(void) { tr_on = 0; }'),
+        ('else if (!held) m |= spring_step(&L.scroll, L.scroll_to << 16, dt, 300, 95);',
+         'else if (!held) m |= spring_step(&L.scroll, L.scroll_to << 16, dt, 480, 98);'),
+        ('m |= spring_step(&L.hl, L.y[L.sel] << 16, dt, 360, 82);',
+         'm |= spring_step(&L.hl, L.y[L.sel] << 16, dt, 520, 95);'),
+        ('m |= spring_step(&L.hlh, L.h[L.sel] << 16, dt, 360, 82);',
+         'm |= spring_step(&L.hlh, L.h[L.sel] << 16, dt, 520, 95);'),
+        ('spring_step(&knob[i], tg, dt, 400, 75);',
+         'spring_step(&knob[i], tg, dt, 520, 94);'),
+        ('spring_step(&sheet, (picker || confirm || adj) ? Q16(1) : 0, dt, 300, 95);',
+         'spring_step(&sheet, (picker || confirm || adj) ? Q16(1) : 0, dt, 440, 95);'),
+        ('else if (!(tc.down && tc.mode == M_SHEET)) spring_step(&sh_scroll, sh_scroll_to << 16, dt, 300, 95);',
+         'else if (!(tc.down && tc.mode == M_SHEET)) spring_step(&sh_scroll, sh_scroll_to << 16, dt, 420, 98);'),
+        ('if (s == SC_HOME) { spring_step(&home_spin, 0, dt, 90, 70); if (cfg.look) can_want(cfg.look); }',
+         'if (s == SC_HOME) { spring_step(&home_spin, 0, dt, 160, 82); if (cfg.look) can_want(cfg.look); }'),
+        ('if (!(tc.down && tc.drag && tc.mode == 2)) spring_step(&sh_pos, goal, dt, 210, 86);',
+         'sh_pos.x = sh_target << 16; sh_pos.v = 0;'),
+        ('spring_step(&sh_drop, 0, dt, 260, 90);',
+         'sh_drop.x = 0; sh_drop.v = 0; spring_step(&sh_in_sc, 256 << 16, dt, 460, 90); spring_step(&sh_in_rot, 0, dt, 420, 90);'),
+        ('if (s == SC_SHELF) m |= sh_pos.v != 0 || sh_pos.x != (sh_target << 16) || sh_drop.x != 0 || sh_loading;',
+         'if (s == SC_SHELF) m |= sh_pos.v != 0 || sh_pos.x != (sh_target << 16) || sh_drop.x != 0 || sh_loading || sh_in_sc.v != 0 || (sh_in_sc.x >> 16) != 256 || sh_in_rot.v != 0 || ABS(sh_in_rot.x) > 48;'),
+        ('static void shelf_step(int d) { int t = sh_target + d; if (t < 0) { sh_nudge = -1; return; } if (t >= sh_n) { sh_nudge = 1; return; } sh_target = t; }',
+         'static void shelf_step(int d) { int t = sh_target + d; if (t < 0 || t >= sh_n) return; ui_toast_show("", 0, now); sh_target = t; sh_pos.x = t << 16; sh_pos.v = 0; sh_in_sc.x = 246 << 16; sh_in_sc.v = 0; sh_in_rot.x = (d > 0 ? -Q16(1) : Q16(1)) / 22; sh_in_rot.v = 0; }'),
+        ('if (f == cfg.look && f) { load_film(0); menu_toast("Film unloaded: camera style", 1500); return; }',
+         'if (f == cfg.look && f) { load_film(0); menu_toast("Film unloaded: camera style", 450); return; }'),
+        ('if (dt_film == cfg.look && dt_film) { load_film(0); menu_toast("Film unloaded: camera style", 1500); } else { load_film(dt_film); menu_toast("Loaded", 1200); }',
+         'if (dt_film == cfg.look && dt_film) { load_film(0); menu_toast("Film unloaded: camera style", 450); } else { load_film(dt_film); menu_toast("Loaded", 450); }'),
+        ('if (tc.mode == M_SHELF) { int p = tc.start - dx * 65536 / 150; sh_pos.x = clampi(p, -Q16(1) / 3, ((sh_n - 1) << 16) + Q16(1) / 3); sh_pos.v = 0; sh_target = clampi((sh_pos.x + 32768) >> 16, 0, sh_n - 1); }',
+         'if (tc.mode == M_SHELF) { (void)dx; }'),
+        ('case M_SHELF: { int p = sh_pos.x - v * 65536 / 150 * 22 / 100; sh_target = clampi((p + 32768) >> 16, 0, sh_n - 1); } break;',
+         'case M_SHELF: if (dx < -40 || dx > 40) shelf_step(dx < 0 ? 1 : -1); break;'),
+        ('sh_pos.x = (sh_target << 16) - Q16(6) / 10; sh_pos.v = 0; sh_drop.x = sh_drop.v = 0; sh_nudge = 0; sh_loading = 0; chips_layout();',
+         'sh_pos.x = sh_target << 16; sh_pos.v = 0; sh_drop.x = sh_drop.v = 0; sh_in_sc.x = 236 << 16; sh_in_sc.v = 0; sh_in_rot.x = -Q16(1) / 18; sh_in_rot.v = 0; sh_nudge = 0; sh_loading = 0; chips_layout();'),
+        ('sh_pos.x = sh_target << 16; sh_pos.v = 0; sh_drop.x = Q16(1); sh_drop.v = 0; sh_drop_dir = dir;',
+         'sh_pos.x = sh_target << 16; sh_pos.v = 0; sh_drop.x = 0; sh_drop.v = 0; sh_in_sc.x = 240 << 16; sh_in_sc.v = 0; sh_in_rot.x = -Q16(1) / 20; sh_in_rot.v = 0; sh_drop_dir = dir;'),
+        ('L.scroll_to = fresh ? 0 : f->scroll; if (L.n) list_show(L.sel, 1);',
+         'L.scroll_to = fresh ? 0 : f->scroll; if (L.n) list_show(L.sel, 1); if (fresh && (f->scr == SC_PAGE || f->scr == SC_LUT)) { L.scroll.x = (L.scroll_to - 22) << 16; L.scroll.v = 0; } if (!fresh && f->scr == SC_HOME && cfg.look) { home_spin.x = -Q16(1) / 16; home_spin.v = 0; }'),
+        ('static int iris_on(void) { return now - opened_at < 380; }',
+         'static int iris_on(void) { return now - opened_at < 220; }'),
+        ('if (iris_on()) { int t = (int)(now - opened_at); ui_iris(ease_out(clamp12(t, 380)), 2000 + t * 9); }',
+         'if (iris_on()) { int t = (int)(now - opened_at); ui_iris(ease_out(clamp12(t, 220)), 2000 + t * 12); }'),
+    ]
+    for old, new in anim_changes:
+        menu = edit(menu, old, new)
     menu = edit(menu, "static vrow vr[MAXR]; static int nvr; static const char *v_title, *v_sub; static spring knob[MAXR];",
                 "static int nvr; static const char *v_title, *v_sub;")
     menu = edit(menu, "static unsigned char lr_kind[MAXR]; static short lr_val[MAXR];",
@@ -197,5 +255,10 @@ static union {
         return lines;
     }
     while (*s && lines < maxlines) {''')
+    ui = edit(ui, 'void ui_press_fill(int x, int y, int w, int h, int r) { g_rrect(x, y, w, h, r, ALPHA(ui_gray(200), 40)); }',
+              'void ui_press_fill(int x, int y, int w, int h, int r) { g_rrect(x, y, w, h, r, ALPHA(ui_gray(200), 18)); }')
+    ui = edit(ui, 'toast_len = ms < 900 ? 900 : ms;', 'toast_len = ms < 350 ? 350 : ms;')
+    ui = edit(ui, 'int in = ease_out(clamp12((int)t, 180)), out = clamp12((int)(toast_len - t), 300)',
+              'int in = ease_out(clamp12((int)t, 90)), out = clamp12((int)(toast_len - t), 140)')
     (output / "ui_g100d_generated.c").write_text(ui, encoding="utf8")
 
